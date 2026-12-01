@@ -1,0 +1,22 @@
+/JOB
+//NAME Tip_Check
+///FOLDERNAME SERVICE
+//POS
+///NPOS 0,0,0,0,0,0
+//INST
+///DATE 2025/12/27 08:56
+///COMM Tip Check
+///ATTR SC,RW
+///LVARS 0,1,0,0,0,0,0,0
+NOP
+'Check_TipChange
+IFTHENEXP IN#(303)=ON
+	'TipChange
+	 CALL JOB:TipChangeGun1
+ENDIF
+'Check TipDress
+IFTHENEXP IN#(298)=ON
+	'Tip_Dress
+	 CALL JOB:TipDressGun1
+ENDIF
+END

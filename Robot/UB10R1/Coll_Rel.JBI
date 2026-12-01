@@ -1,0 +1,178 @@
+/JOB
+//NAME Coll_Rel
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE B,S,,,,,,
+///COMMENT
+Collision No.
+Description
+
+
+
+
+
+
+//INST
+///DATE 2025/12/27 08:55
+///COMM Collision Release
+///ATTR SC,RW
+///LVARS 0,1,0,0,1,0,0,0
+NOP
+'Coll_Rel(#ARG[1],#ARG[2])
+'Collision Request Do97-Do120
+'Collision Release Do121-Do144
+'LI000=ARG#(1);Collision number
+'LS000=ARG#(2);Collision describe
+GETARG LI000 IARG#(1)
+GETARG LS000 IARG#(2)
+SWITCH LI000 CASE 1
+	 PRINT "CollRel1: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(97) OFF
+	 DOUT OT#(121) ON
+CASE 2
+	 PRINT "CollRel2: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(98) OFF
+	 DOUT OT#(122) ON
+CASE 3
+	 PRINT "CollRel3: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(99) OFF
+	 DOUT OT#(123) ON
+CASE 4
+	 PRINT "CollRel4: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(100) OFF
+	 DOUT OT#(124) ON
+CASE 5
+	 PRINT "CollRel5: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(101) OFF
+	 DOUT OT#(125) ON
+CASE 6
+	 PRINT "CollRel6: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(102) OFF
+	 DOUT OT#(126) ON
+CASE 7
+	 PRINT "CollRel7: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(103) OFF
+	 DOUT OT#(127) ON
+CASE 8
+	 PRINT "CollRel8: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(104) OFF
+	 DOUT OT#(128) ON
+CASE 9
+	 PRINT "CollRel9: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(105) OFF
+	 DOUT OT#(129) ON
+CASE 10
+	 PRINT "CollRel10: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(106) OFF
+	 DOUT OT#(130) ON
+CASE 11
+	 PRINT "CollRel11: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(107) OFF
+	 DOUT OT#(131) ON
+CASE 12
+	 PRINT "CollRel12: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(108) OFF
+	 DOUT OT#(132) ON
+CASE 13
+	 PRINT "CollRel13: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(109) OFF
+	 DOUT OT#(133) ON
+CASE 14
+	 PRINT "CollRel14: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(110) OFF
+	 DOUT OT#(134) ON
+CASE 15
+	 PRINT "CollRel15: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(111) OFF
+	 DOUT OT#(135) ON
+CASE 16
+	 PRINT "CollRel16: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(112) OFF
+	 DOUT OT#(136) ON
+CASE 17
+	 PRINT "CollRel17: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(113) OFF
+	 DOUT OT#(137) ON
+CASE 18
+	 PRINT "CollRel18: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(114) OFF
+	 DOUT OT#(138) ON
+CASE 19
+	 PRINT "CollRel19: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(115) OFF
+	 DOUT OT#(139) ON
+CASE 20
+	 PRINT "CollRel20: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(116) OFF
+	 DOUT OT#(140) ON
+CASE 21
+	 PRINT "CollRel21: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(117) OFF
+	 DOUT OT#(141) ON
+CASE 22
+	 PRINT "CollRel22: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(118) OFF
+	 DOUT OT#(142) ON
+CASE 23
+	 PRINT "CollRel23: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(119) OFF
+	 DOUT OT#(143) ON
+CASE 24
+	 PRINT "CollRel24: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(120) OFF
+	 DOUT OT#(144) ON
+DEFAULT
+	 CALL JOB:Fault_Msg ARGF4 ARGF"Application number is invalid"
+	 ABORT
+ENDSWITCH
+END

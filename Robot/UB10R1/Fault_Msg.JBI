@@ -1,0 +1,35 @@
+/JOB
+//NAME Fault_Msg
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE B,S,,,,,,
+///COMMENT
+Fault Code
+Fault Describe
+
+
+
+
+
+
+//INST
+///DATE 2025/12/27 08:55
+///COMM Fault Message 
+///ATTR SC,RW
+///LVARS 10,10,10,10,10,10,10,10
+NOP
+'Fault_Msg(#ARG[1],#ARG[2])
+'LI001=ARG#(1);Fault Code
+'LS001=ARG#(2);Fault describe
+GETARG LB001 IARG#(1)
+IFTHENEXP LB001>0
+	 GETARG LS001 IARG#(2)
+	 DOUT OG#(32) LB001
+	 SETUALM 8000 LS001 LB001 SMODE=1
+	 TIMER T=1.00
+ELSE
+	 DOUT OG#(32) 0
+ENDIF
+END
