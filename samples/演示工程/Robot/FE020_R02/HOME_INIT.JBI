@@ -1,0 +1,55 @@
+/JOB
+//NAME HOME_INIT
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//INST
+///DATE 2025/12/27 08:55
+///COMM Check homePos & Initialize I/O
+///ATTR SC,RW
+///LVARS 1,2,0,0,0,0,0,0
+NOP
+*Top
+'Check the robot at HomePos
+WAIT SOUT#(57)=ON T=1.00
+DIN LB000 SOUT#(57)
+IFTHENEXP LB000<1
+	 CALL JOB:Fault_Msg ARGF1 ARGF"Robot not at home"
+	 JUMP *Top
+ENDIF
+'Initialize I/O signal
+DOUT OG#(1) 0
+DOUT OG#(2) 0
+DOUT OG#(3) 0
+DOUT OG#(4) 0
+DOUT OG#(5) 0
+DOUT OG#(6) 0
+DOUT OG#(10) 0
+DOUT OG#(11) 0
+DOUT OG#(12) 0
+DOUT OG#(13) 0
+DOUT OG#(14) 0
+DOUT OG#(15) 0
+DOUT OG#(19) 0
+DOUT OG#(20) 0
+DOUT OG#(21) 0
+DOUT OG#(22) 0
+DOUT OG#(23) 0
+DOUT OG#(24) 0
+DOUT OG#(25) 0
+DOUT OG#(26) 0
+DOUT OG#(27) 0
+DOUT OG#(28) 0
+DOUT OG#(29) 0
+DOUT OG#(30) 0
+DOUT OG#(31) 0
+DOUT OG#(32) 0
+'Out Segment Set ON
+DOUT OG#(7) 255
+DOUT OG#(8) 255
+DOUT OG#(9) 255
+'Collision Release Set ON
+DOUT OG#(16) 255
+DOUT OG#(17) 255
+DOUT OG#(18) 255
+END

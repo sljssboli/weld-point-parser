@@ -1,15 +1,12 @@
-# 编译缓存
-__pycache__/
-*.pyc
-
-# 导出的报表csv
-*.csv
-
-# 打包出来的exe
-*.exe
-
-# 日志
-*.log
-
-# VSCode配置
-.vscode/
+bin/
+obj/
+.dotnet/
+.nuget/
+scratch/
+build/
+.vs/
+*.user
+*.suo
+packages-feed/
+release/old/
+release/

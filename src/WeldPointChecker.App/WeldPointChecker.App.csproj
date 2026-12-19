@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>WeldPointChecker</AssemblyName>
+    <RootNamespace>WeldPointChecker.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.2.1</Version>
+    <FileVersion>1.2.1.0</FileVersion>
+    <AssemblyVersion>1.2.1.0</AssemblyVersion>
+    <Product>焊点清点台</Product>
+    <AssemblyTitle>焊点清点台 · WeldPointChecker</AssemblyTitle>
+    <Description>Yaskawa JBI 焊点核对与样表格式 Excel 生成工具</Description>
+    <Company>WeldPointChecker</Company>
+    <Copyright>Copyright © 2026 WeldPointChecker</Copyright>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WeldPointChecker.Core\WeldPointChecker.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+</Project>

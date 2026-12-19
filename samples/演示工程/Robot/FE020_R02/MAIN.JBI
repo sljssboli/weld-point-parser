@@ -1,0 +1,64 @@
+/JOB
+//NAME MAIN
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//INST
+///DATE 2026/05/02 10:35
+///ATTR SC,RW
+NOP
+CALL JOB:HOME_POS
+*Loop
+'Check home and initialize I/O
+CALL JOB:HOME_INIT
+'Program number request
+DOUT OT#(24) ON
+'Program number valid
+WAIT IN#(24)=ON
+'Program number read
+GETREG I001 MREG#(301)
+DOUT OT#(24) OFF
+SWITCH I001 CASE 1
+	 DOUT OG#(4) 1
+	 WAIT IN#(999)=ON
+COMM 	 CALL JOB:P01_T15
+	'Program CAR TYPE 1
+CASE 2
+	 DOUT OG#(4) 2
+	 WAIT IN#(999)=ON
+COMM 	 CALL JOB:P02_T11
+	'Program CAR TYPE 2
+CASE 3
+	 DOUT OG#(4) 3
+	 WAIT IN#(999)=ON
+COMM 	 CALL JOB:P03_T15C
+	'Program CAR TYPE 3
+CASE 4
+	 DOUT OG#(4) 4
+	 CALL JOB:P04_T1E
+	'Program CAR TYPE 4
+CASE 5
+	 DOUT OG#(4) 5
+	 CALL JOB:P05_T1E24FL
+	'Program CAR TYPE 4
+CASE 6
+	 DOUT OG#(4) 6
+	 CALL JOB:P06_T1TP
+CASE 71
+	 DOUT OG#(4) 71
+	'Program Tipdress gun1
+	 CALL JOB:TipDressGun1
+CASE 81
+	 DOUT OG#(4) 81
+	'Program Service gun 1
+	 CALL JOB:ServiceGun1
+CASE 91
+	 DOUT OG#(4) 91
+	'Program TIPCHANGE GUN1
+	 CALL JOB:TipChangeGun1
+DEFAULT
+	 CALL JOB:Fault_Msg ARGF2 ARGF"Program Number is invalid"
+	 JUMP *Loop
+ENDSWITCH
+JUMP *Loop
+END

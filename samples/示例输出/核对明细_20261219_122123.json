@@ -1,0 +1,845 @@
+{
+  "工具": "焊点清点台 WeldPointChecker",
+  "版本": "1.1.0",
+  "产线名称": "机舱PLC18",
+  "核对时间": "2026-12-19 12:21:23 +08:00",
+  "本次时间列": "20261219",
+  "第几次核对": 1,
+  "工程来源": "D:\\weld-point-parser\\samples\\演示工程",
+  "输出文件夹": "D:\\weld-point-parser\\samples\\示例输出",
+  "输出核对表": "D:\\weld-point-parser\\samples\\示例输出\\机舱PLC18焊点统计表_核对_20261219_122123.xlsx",
+  "核对表SHA256": "bab92556dbdc123413756cff17f0920216393198117adddb206c4d50b94c0ef9",
+  "统计": {
+    "工作表数": 2,
+    "扫描机器人数": 3,
+    "写入核对表机器人数": 3,
+    "未写入核对表机器人数": 0,
+    "配置核对行": 46,
+    "本次实配行": 46,
+    "历史保留行": 0,
+    "焊接程序数": 20,
+    "提示条数": 0,
+    "提示记录数": 0
+  },
+  "配置映射": [
+    {
+      "主车型": "4(T1E)",
+      "配置": [
+        {
+          "编号": 1,
+          "原始分支": "I003=1 或未配置 I003 时的首个配置"
+        },
+        {
+          "编号": 2,
+          "原始分支": "I003=2"
+        },
+        {
+          "编号": 4,
+          "原始分支": "I003=4"
+        },
+        {
+          "编号": 8,
+          "原始分支": "I003=8"
+        },
+        {
+          "编号": 16,
+          "原始分支": "I003=16"
+        },
+        {
+          "编号": 32,
+          "原始分支": "I003=32"
+        },
+        {
+          "编号": 40,
+          "原始分支": "I003=40"
+        }
+      ]
+    },
+    {
+      "主车型": "5(T1E24FL)",
+      "配置": [
+        {
+          "编号": 50,
+          "原始分支": "I003=50"
+        },
+        {
+          "编号": 51,
+          "原始分支": "I003=51"
+        },
+        {
+          "编号": 52,
+          "原始分支": "I003=52"
+        },
+        {
+          "编号": 53,
+          "原始分支": "I003=53"
+        },
+        {
+          "编号": 54,
+          "原始分支": "I003=54"
+        }
+      ]
+    },
+    {
+      "主车型": "6(T1TP)",
+      "配置": [
+        {
+          "编号": 60,
+          "原始分支": "I003=60"
+        },
+        {
+          "编号": 61,
+          "原始分支": "I003=61"
+        },
+        {
+          "编号": 62,
+          "原始分支": "I003=62"
+        },
+        {
+          "编号": 63,
+          "原始分支": "I003=63"
+        }
+      ]
+    }
+  ],
+  "核对行": [
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 1,
+      "原始分支": "I003=1",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 2,
+      "原始分支": "I003=2",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 4,
+      "原始分支": "I003=4",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2022.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 8,
+      "原始分支": "I003=8",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 16,
+      "原始分支": "I003=16",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-YOUDUO-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-YOUDUO.JBI → Spot_T1E_1_rgun1-YOUDUO-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 32,
+      "原始分支": "I003=32",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2024.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "4(T1E)",
+      "Config": 40,
+      "原始分支": "I003=40",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 50,
+      "原始分支": "I003=50",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 51,
+      "原始分支": "I003=51",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 52,
+      "原始分支": "I003=52",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-EHY_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL.JBI → TIE24FL-EHY_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 53,
+      "原始分支": "I003=53",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 54,
+      "原始分支": "I003=54",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "6(T1TP)",
+      "Config": 60,
+      "原始分支": "I003=60",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "6(T1TP)",
+      "Config": 61,
+      "原始分支": "I003=61",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "6(T1TP)",
+      "Config": 62,
+      "原始分支": "I003=62",
+      "焊点数量": 7,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_PHEV.JBI",
+          "每次焊点数": 7,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-PHEV-L-R.JBI → SPOT_T1TP_UB10_R01_PHEV.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R01",
+      "主车型": "6(T1TP)",
+      "Config": 63,
+      "原始分支": "I003=63",
+      "焊点数量": 7,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_PHEV.JBI",
+          "每次焊点数": 7,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-PHEV-L-R.JBI → SPOT_T1TP_UB10_R01_PHEV.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 1,
+      "原始分支": "I003=1",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 2,
+      "原始分支": "I003=2",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 4,
+      "原始分支": "I003=4",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2022.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 8,
+      "原始分支": "I003=8",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 16,
+      "原始分支": "I003=16",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-YOUDUO-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-YOUDUO.JBI → Spot_T1E_1_rgun1-YOUDUO-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 32,
+      "原始分支": "I003=32",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2024.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "4(T1E)",
+      "Config": 40,
+      "原始分支": "I003=40",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "5(T1E24FL)",
+      "Config": 50,
+      "原始分支": "I003=50",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "5(T1E24FL)",
+      "Config": 51,
+      "原始分支": "I003=51",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "5(T1E24FL)",
+      "Config": 52,
+      "原始分支": "I003=52",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-EHY_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL.JBI → TIE24FL-EHY_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "5(T1E24FL)",
+      "Config": 53,
+      "原始分支": "I003=53",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "5(T1E24FL)",
+      "Config": 54,
+      "原始分支": "I003=54",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "6(T1TP)",
+      "Config": 60,
+      "原始分支": "I003=60",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "6(T1TP)",
+      "Config": 61,
+      "原始分支": "I003=61",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "6(T1TP)",
+      "Config": 62,
+      "原始分支": "I003=62",
+      "焊点数量": 7,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_PHEV.JBI",
+          "每次焊点数": 7,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-PHEV-L-R.JBI → SPOT_T1TP_UB10_R01_PHEV.JBI"
+    },
+    {
+      "工作表": "FE020",
+      "Robot": "FE020_R02",
+      "主车型": "6(T1TP)",
+      "Config": 63,
+      "原始分支": "I003=63",
+      "焊点数量": 7,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_PHEV.JBI",
+          "每次焊点数": 7,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-PHEV-L-R.JBI → SPOT_T1TP_UB10_R01_PHEV.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 1,
+      "原始分支": "I003=1",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 2,
+      "原始分支": "I003=2",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-1130.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 4,
+      "原始分支": "I003=4",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2022.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 8,
+      "原始分支": "I003=8",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 16,
+      "原始分支": "I003=16",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-YOUDUO-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-YOUDUO.JBI → Spot_T1E_1_rgun1-YOUDUO-1227.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 32,
+      "原始分支": "I003=32",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1_2026_01_28.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-2024.JBI → Spot_T1E_1_rgun1_2026_01_28.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "4(T1E)",
+      "Config": 40,
+      "原始分支": "I003=40",
+      "焊点数量": 11,
+      "焊接程序": [
+        {
+          "程序": "Spot_T1E_1_rgun1-1101-1227.JBI",
+          "每次焊点数": 11,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P04_T1E.JBI → CarType_Config.JBI → T1E-4QU.JBI → Spot_T1E_1_rgun1-1101-1227.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 50,
+      "原始分支": "I003=50",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 51,
+      "原始分支": "I003=51",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 52,
+      "原始分支": "I003=52",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-EHY_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL.JBI → TIE24FL-EHY_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 53,
+      "原始分支": "I003=53",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "5(T1E24FL)",
+      "Config": 54,
+      "原始分支": "I003=54",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "TIE24FL-PHEV-HEV_UB10_R01.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P05_T1E24FL.JBI → CarType_T1E24FL.JBI → T1E24FL-PHEV-HEV.JBI → TIE24FL-PHEV-HEV_UB10_R01.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "6(T1TP)",
+      "Config": 60,
+      "原始分支": "I003=60",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    },
+    {
+      "工作表": "FE030",
+      "Robot": "FE030_R01",
+      "主车型": "6(T1TP)",
+      "Config": 61,
+      "原始分支": "I003=61",
+      "焊点数量": 8,
+      "焊接程序": [
+        {
+          "程序": "SPOT_T1TP_UB10_R01_ICE.JBI",
+          "每次焊点数": 8,
+          "出现次数": 1
+        }
+      ],
+      "示例调用链": "MAIN.JBI → P06_T1TP.JBI → CarType_T1TP.JBI → T1TP-ICE-L-R.JBI → SPOT_T1TP_UB10_R01_ICE.JBI"
+    }
+  ],
+  "未写入机器人说明": [],
+  "提示": []
+}

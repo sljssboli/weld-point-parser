@@ -1,0 +1,10 @@
+/JOB
+//NAME P04_T1E
+//POS
+///NPOS 0,0,0,0,0,0
+//INST
+///DATE 2022/11/30 11:03
+///ATTR SC,RW
+NOP
+CALL JOB:CarType_Config
+END

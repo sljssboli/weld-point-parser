@@ -1,0 +1,203 @@
+/JOB
+//NAME Coll_Req
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE B,S,,,,,,
+///COMMENT
+Collision No.
+Description
+
+
+
+
+
+
+//INST
+///DATE 2025/12/27 08:55
+///COMM Collision Request
+///ATTR SC,RW
+///LVARS 0,1,0,0,1,0,0,0
+NOP
+'Coll_Req(#ARG[1],#ARG[2])
+'Collision Ready Di97-Di120
+'Collision Request Do97-Do120
+'Collision Release Do121-Do144
+'LI000=ARG#(1);Collision number
+'LS000=ARG#(2);Collision describe
+GETARG LI000 IARG#(1)
+GETARG LS000 IARG#(2)
+SWITCH LI000 CASE 1
+	 PRINT "CollReq1: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(97) ON
+	 WAIT IN#(97)=ON
+	 DOUT OT#(121) OFF
+CASE 2
+	 PRINT "CollReq2: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(98) ON
+	 WAIT IN#(98)=ON
+	 DOUT OT#(122) OFF
+CASE 3
+	 PRINT "CollReq3: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(99) ON
+	 WAIT IN#(99)=ON
+	 DOUT OT#(123) OFF
+CASE 4
+	 PRINT "CollReq4: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(100) ON
+	 WAIT IN#(100)=ON
+	 DOUT OT#(124) OFF
+CASE 5
+	 PRINT "CollReq5: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(101) ON
+	 WAIT IN#(101)=ON
+	 DOUT OT#(125) OFF
+CASE 6
+	 PRINT "CollReq6: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(102) ON
+	 WAIT IN#(102)=ON
+	 DOUT OT#(126) OFF
+CASE 7
+	 PRINT "CollReq7: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(103) ON
+	 WAIT IN#(103)=ON
+	 DOUT OT#(127) OFF
+CASE 8
+	 PRINT "CollReq8: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(104) ON
+	 WAIT IN#(104)=ON
+	 DOUT OT#(128) OFF
+CASE 9
+	 PRINT "CollReq9: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(105) ON
+	 WAIT IN#(105)=ON
+	 DOUT OT#(129) OFF
+CASE 10
+	 PRINT "CollReq10: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(106) ON
+	 WAIT IN#(106)=ON
+	 DOUT OT#(130) OFF
+CASE 11
+	 PRINT "CollReq11: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(107) ON
+	 WAIT IN#(107)=ON
+	 DOUT OT#(131) OFF
+CASE 12
+	 PRINT "CollReq12: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(108) ON
+	 WAIT IN#(108)=ON
+	 DOUT OT#(132) OFF
+CASE 13
+	 PRINT "CollReq13: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(109) ON
+	 WAIT IN#(109)=ON
+	 DOUT OT#(133) OFF
+CASE 14
+	 PRINT "CollReq14: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(110) ON
+	 WAIT IN#(110)=ON
+	 DOUT OT#(134) OFF
+CASE 15
+	 PRINT "CollReq15: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(111) ON
+	 WAIT IN#(111)=ON
+	 DOUT OT#(135) OFF
+CASE 16
+	 PRINT "CollReq16: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(112) ON
+	 WAIT IN#(112)=ON
+	 DOUT OT#(136) OFF
+CASE 17
+	 PRINT "CollReq17: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(113) ON
+	 WAIT IN#(113)=ON
+	 DOUT OT#(137) OFF
+CASE 18
+	 PRINT "CollReq18: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(114) ON
+	 WAIT IN#(114)=ON
+	 DOUT OT#(138) OFF
+CASE 19
+	 PRINT "CollReq19: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(115) ON
+	 WAIT IN#(115)=ON
+	 DOUT OT#(139) OFF
+CASE 20
+	 PRINT "CollReq20: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(116) ON
+	 WAIT IN#(116)=ON
+	 DOUT OT#(140) OFF
+CASE 21
+	 PRINT "CollReq21: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(117) ON
+	 WAIT IN#(117)=ON
+	 DOUT OT#(141) OFF
+CASE 22
+	 PRINT "CollReq22: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(118) ON
+	 WAIT IN#(118)=ON
+	 DOUT OT#(142) OFF
+CASE 23
+	 PRINT "CollReq23: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(119) ON
+	 WAIT IN#(119)=ON
+	 DOUT OT#(143) OFF
+CASE 24
+	 PRINT "CollReq24: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(120) ON
+	 WAIT IN#(120)=ON
+	 DOUT OT#(144) OFF
+DEFAULT
+	 CALL JOB:Fault_Msg ARGF4 ARGF"Application number is invalid"
+	 ABORT
+ENDSWITCH
+END

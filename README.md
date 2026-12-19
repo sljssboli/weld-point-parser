@@ -1,0 +1,125 @@
+# 焊点清点台 · WeldPointChecker
+
+Windows 桌面端（C# / WPF）安川机器人焊点数量核对工具。把机器人工程文件夹或压缩包直接拖进窗口，程序沿 `MAIN.JBI → CALL → SWITCH/CASE → 焊接程序` 追踪 `SVSPOTMOV`，生成与产线焊点统计表同版式的 Excel，并在软件内保存、显示可逐轮追加的台账。
+
+> 桌面原生应用，不使用 WebUI；生成 Excel 不需要安装 Office；发布版是自包含单文件 exe，不需要预装 .NET 运行时。
+
+![可视化台账（演示数据）](docs/screenshots/ledger_multiround.png)
+
+## 获取与运行
+
+本仓库只提供源代码，不包含编译后的发布包。请按下方[构建](#构建)自行生成，或使用内部下发渠道取得的 exe。
+
+1. 运行构建得到的 `WeldPointChecker.exe`（或先运行 `release` 目录里的 `解除网络锁定并启动.cmd`，见下方 SmartScreen 说明）。
+2. 把**整个机器人工程文件夹**拖到窗口，程序会自动解析并显示台账。也支持 `.zip / .7z / .rar`、工程内的 `.jbi` 文件；窗口内也有鼠标点选入口。
+3. 完成一次核对后**不需要重新打开软件**：直接拖入下一个工程，或点顶部「导入工程」、台账底部「导入下一个工程」。
+
+默认输出目录：`文档\焊点清点台\核对结果`（可在窗口底部更改）。输出文件名自动取工程文件夹或压缩包名，例如 `<工程名>焊点统计表_核对_yyyyMMdd_HHmmss.xlsx`。
+
+## 功能
+
+- **可视化台账并持久化**：台账保存在 `%LOCALAPPDATA%\WeldPointChecker\state.json`。重新打开软件后直接显示上次的台账，不会回到空白页。
+- **和导出 Excel 同一版式**：`Robot | 主车型 | Config | 日期/时间列…`，每个日期列下方是「焊点数量」；Robot、主车型按样表只在合并块首行显示，空白表示该轮尚无这一配置。
+- **项目 / 工作表 / 轮次切换**：多个工程（如 `MB`、`UB`）可点标签切换；工位工作表（如 `FE020`、`UB10`）可点击切换；每个历史轮次是一个按钮，点击打开那一轮原始 Excel 快照。
+- **每轮自动追加**：每次核对生成一个新的带时间戳 Excel（旧快照不覆盖），同时在软件台账中新增一列。当天第一轮列头为 `yyyyMMdd`，同日再次核对为 `yyyyMMdd_HHmmss`。
+- **鼠标拖放**：对整棵 WPF 可视树启用 `AllowDrop`，在 Window 根节点用 `handledEventsToo: true` 注册拖放事件，并有 Win32 `WM_DROPFILES` 独立兜底（即使某个内部控件吞掉 WPF 事件，也会收到资源管理器释放）。
+- **容错**：缺失子程序、同名歧义、循环调用、无有效焊点程序会提示并跳过；不会把缺失分支伪造成 100 或 0。
+- **核对明细**：每次同时写出 `核对明细_*.json`，含工作簿 SHA-256、配置映射、每个配置的焊点数、包含的焊接程序、示例调用链、逐条提示。
+
+### 界面
+
+| 空闲（等待工程） | 拖入悬停 |
+| --- | --- |
+| ![空闲界面](docs/screenshots/idle.png) | ![拖入悬停](docs/screenshots/dragging.png) |
+
+错误提示页会在输入无效时给出原因，并可继续重新选择工程。
+
+## 核对规则
+
+核心来自原仓库 `sljssboli/weld-point-parser` 的 JBI 追踪逻辑（`upstream/` 保留原始 Python 实现与公开夹具），重写为 C# 并补强：
+
+- 从每个含 `MAIN.JBI` 的机器人目录开始，递归追踪所有有效 `CALL`（`CALL JOB:...`、带引号任务名，大小写不敏感，自动补 `.JBI`）。
+- 跳过 `'` 开头的注释行与 `COMM` 禁用的指令行；解析嵌套 `SWITCH / CASE / DEFAULT / ENDSWITCH`。
+- 进入含有效 `SVSPOTMOV` 的焊接程序时按该程序的 `SVSPOTMOV` 行数计点；同一配置路径下的多个焊接程序相加。只统计 `SVSPOTMOV`。
+- 在进入焊接程序时记录一次，不在 `Run_Seg`、`Coll_Req` 等辅助程序的叶子节点重复乘算。
+- 路径级祖先集合防循环，限制最大调用深度；支持 GBK 的 JBI 文本，兼容 UTF-8 / UTF-16 BOM。
+
+### 工位 / 机器人 / 车型 / Config 的归并
+
+- 目录 `UB10R1`、`UB10_R04` → 工作表 `UB10`，机器人 `UB10_R01`、`UB10_R04`；`FE020_R01` → 工作表 `FE020`、机器人 `FE020_R01`。
+- 主车型取 `MAIN.JBI` 顶层 `SWITCH I001` 的 CASE 值作为稳定标识；同一 CASE 下不同机器人调用的版本包装程序（如 `P04_T1E`、`P04_T1E-NEW`、`P04_T1ENEW`）归并到同一车型组 `4(T1E)`，显示名为使用最广泛的名称。
+- Config 直接使用车型内配置 `SWITCH I003` 的真实 CASE 值（如 `1,2,4,8,16,32,40,64`、`50…56`、`60…63`）；外层 `I002` 的取放料路由值不拆分配置。
+- 没有 `I003`、直接沿单一焊接路径执行的车型按首个配置 `1` 记。
+- **只列真实存在且到达焊点程序的配置行**。没有有效分支的机器人会给出提示并跳过，不写入推测值。
+
+## 输出格式
+
+- 每个工位一个工作表；前三行是 `Robot / 主车型 / Config / 时间`，时间下方是「焊点数量」。
+- Robot 块、主车型块纵向合并；薄边框、宋体 11、居中、页脚 `1.0904已设置保护，不可编辑。`、工作表保护。
+- 历史核对列依次向右排列，日期表头随列数合并。某配置在后续版本被删除时，会保留其历史行（旧列有数，新列留空）。
+- 生成器直接写标准 OOXML，不依赖 Office 或 ClosedXML。日期列宽 17，并按一页宽打印。
+
+## SmartScreen / 代码签名
+
+Windows 可能对从网络下载的未签名应用显示“Windows 已保护你的电脑”，这是文件带 **Mark-of-the-Web**（NTFS `Zone.Identifier`）且发行者信誉不足所致。
+
+- 如果通过浏览器/聊天附件下载 zip 后，解压出的 exe 继承了网络标记：运行构建后 `release` 目录里的 `解除网络锁定并启动.cmd`，或右键 exe → 属性 → 勾选“解除锁定”。每个下载副本只需一次。
+- **要让任意电脑下载后也不出现该提示，需要用受信任的 Authenticode 代码签名证书对 exe 签名**（或 Microsoft Store 分发）。本公开仓库的构建没有商业代码签名证书，不包含伪造签名；公司/个人提供合法 PFX 证书后可用 `signtool sign /fd SHA256 /f cert.pfx /tr <timestamp-url> /td SHA256 WeldPointChecker.exe` 并重新打包。
+- 不建议关闭系统 SmartScreen 或向受信任根安装自签名证书。
+
+## 验证
+
+仓库内的自动测试（[src/WeldPointChecker.Tests](src/WeldPointChecker.Tests)）共 7 项，全部通过：
+
+1. 自然排序；JBI 解析（GBK、嵌套 SWITCH、COMM/注释）；工位/机器人命名分组。
+2. 上游公开夹具 16 个配置分支的焊点数（11 / 8 / 8 / 7）。
+3. 工位命名、真实 `I003` Config、外层 `I002` 忽略、同 CASE 包装程序归并。
+4. 三机器人演示工程连续三次核对：只列实际配置、同日追加时间列、单程序变更只影响对应配置的新列、旧列保持。
+5. ZIP 输入与中文错误提示。
+
+另外做过离线 WPF 界面验证：
+
+- 从已保存的三轮演示台账状态重新打开（不提供工程、不重新扫描）→ 自动显示 `FE020` 的 32 行 × 6 列（3 固定列 + 3 个日期列）；切换项目/工作表正常。
+- 同一窗口连续三次导入：两次 WPF 路由拖放 + 一次 `WM_DROPFILES`，全部成功并刷新台账列 4 → 5 → 6；发布版 exe 真实进程连续两次导入也成功。
+- Windows 证书库无可用代码签名证书，未做正式 Authenticode 签名。
+
+> 本公开仓库仅包含原始上游夹具及由其派生的演示数据（`samples/演示工程`），**不包含任何真实客户/产线的 JBI 工程、真实焊点结果或本机台账**。演示截图中的项目名、工位和计数均为演示数据。
+
+## 仓库结构
+
+```text
+src/WeldPointChecker.Core/     JBI 解析、调用链、配置归并、台账持久化、XLSX 读写
+src/WeldPointChecker.App/      WPF 桌面界面（无 WebView / WebUI）
+src/WeldPointChecker.Tests/    自动测试执行器
+tools/UiSnapshots/             WPF 离屏界面/拖放回归验证工具
+tools/make_icon.py             图标生成脚本
+tools/解除网络锁定并启动.cmd    解除下载标记后启动 exe 的辅助脚本
+samples/演示工程/              由上游公开夹具复制的演示工程
+samples/示例输出/              演示工程两次核对的输出样例
+docs/                          使用说明与演示截图
+upstream/                      原始 Python 实现（参考）
+build.ps1                      测试 + 自包含单文件发布 + 打包脚本
+```
+
+## 构建
+
+环境：Windows 10/11 x64、.NET SDK 10.x。仓库只包含源码；首次源码构建需要联网从 NuGet 还原依赖。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+脚本依次运行测试、`dotnet publish -r win-x64 --self-contained true` 单文件发布、输出到本地 `release` 目录并生成分发包（该目录不提交到仓库）。只构建不测试用 `-SkipTests`。
+
+## 边界
+
+- 静态调用路径核对：会遍历所有有效 `CALL`/`SWITCH/CASE` 分支，不连接 PLC、不模拟 IF 条件/在线执行结果。
+- 仅统计 `SVSPOTMOV`；其他品牌或其它焊接指令不在范围内。
+- 车型/配置寄存器按 `I001`/`I003` 识别；其它寄存器约定需要按实际 JBI 调整。
+- 台账以本机 `%LOCALAPPDATA%\WeldPointChecker\state.json` 保存，按工位/机器人结构识别产线；整体改动工位名会被视为新产线。
+- 第三方组件：SharpCompress 0.42.0（MIT）、ZstdSharp.Port 0.8.6（MIT），详见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
+
+## 来源
+
+原始仓库：[sljssboli/weld-point-parser](https://github.com/sljssboli/weld-point-parser)  
+原始基线提交：`1793c6a39aacd696cfb42af66914eb322537da6e`

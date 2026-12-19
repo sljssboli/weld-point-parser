@@ -1,0 +1,47 @@
+/JOB
+//NAME TDControl
+///FOLDERNAME SERVICE
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE S,,,,,,,
+///COMMENT
+Control_Type
+
+
+
+
+
+
+
+//INST
+///DATE 2025/12/27 08:56
+///COMM Tipdress Control
+///ATTR SC,RW
+///LVARS 0,0,0,0,1,0,0,0
+NOP
+'Tipdress Control
+''LS000=ARG#(1); ON/OFF
+GETARG LS000 IARG#(1)
+IFTHENEXP LS000="ON"
+	 DOUT OT#(379) ON
+	 IFTHENEXP IN#(383)=ON
+		 WAIT IN#(383)=OFF T=3.00
+		 WHILEEXP IN#(383)=ON
+			 CALL JOB:Fault_Msg ARGF90 ARGF"Tipdress is not rotating"
+		 ENDWHILE
+	 ENDIF
+	 IFTHENEXP IN#(383)=OFF
+		 WAIT IN#(383)=ON T=3.00
+		 WHILEEXP IN#(383)=OFF
+			 CALL JOB:Fault_Msg ARGF90 ARGF"Tipdress is not rotating"
+		 ENDWHILE
+	 ENDIF
+ELSEIFEXP LS000="OFF"
+	 DOUT OT#(379) OFF
+ELSE
+	 CALL JOB:Fault_Msg ARGF90 ARGF"Tipdress is not rotating"
+	 ABORT
+ENDIF
+CALL JOB:Fault_Msg ARGF0
+END

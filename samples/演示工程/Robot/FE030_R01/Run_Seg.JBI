@@ -1,0 +1,180 @@
+/JOB
+//NAME Run_Seg
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE B,S,,,,,,
+///COMMENT
+Segment No.
+Description
+
+
+
+
+
+
+//INST
+///DATE 2020/06/08 17:12
+///COMM Run Segment
+///ATTR SC,RW
+///LVARS 0,1,0,0,1,0,0,0
+NOP
+'Run_Seg(#ARG[1],#ARG[2])
+'Run Segment I49-I72
+'Out Segment O49-O72
+'LI000=ARG#(1);Segment number
+'LS000=ARG#(2);Step describe
+GETARG LI000 IARG#(1)
+GETARG LS000 IARG#(2)
+SWITCH LI000 CASE 1
+	 PRINT "RunSeg1: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(49)=ON
+	 DOUT OT#(21) OFF
+	 DOUT OT#(49) OFF
+	 DOUT OT#(21) OFF
+CASE 2
+	 PRINT "RunSeg2: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(50)=ON
+	 DOUT OT#(50) OFF
+CASE 3
+	 PRINT "RunSeg3: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(51)=ON
+	 DOUT OT#(51) OFF
+CASE 4
+	 PRINT "RunSeg4: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(52)=ON
+	 DOUT OT#(52) OFF
+CASE 5
+	 PRINT "RunSeg5: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(53)=ON
+	 DOUT OT#(53) OFF
+CASE 6
+	 PRINT "RunSeg6: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(54)=ON
+	 DOUT OT#(54) OFF
+CASE 7
+	 PRINT "RunSeg7: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(55)=ON
+	 DOUT OT#(55) OFF
+CASE 8
+	 PRINT "RunSeg8: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(56)=ON
+	 DOUT OT#(56) OFF
+CASE 9
+	 PRINT "RunSeg9: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(57)=ON
+	 DOUT OT#(57) OFF
+CASE 10
+	 PRINT "RunSeg10: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(58)=ON
+	 DOUT OT#(58) OFF
+CASE 11
+	 PRINT "RunSeg11: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(59)=ON
+	 DOUT OT#(59) OFF
+CASE 12
+	 PRINT "RunSeg12: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(60)=ON
+	 DOUT OT#(60) OFF
+CASE 13
+	 PRINT "RunSeg13: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(61)=ON
+	 DOUT OT#(61) OFF
+CASE 14
+	 PRINT "RunSeg14: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(62)=ON
+	 DOUT OT#(62) OFF
+CASE 15
+	 PRINT "RunSeg15: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(63)=ON
+	 DOUT OT#(63) OFF
+CASE 16
+	 PRINT "RunSeg16: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(64)=ON
+	 DOUT OT#(64) OFF
+CASE 17
+	 PRINT "RunSeg17: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(65)=ON
+	 DOUT OT#(65) OFF
+CASE 18
+	 PRINT "RunSeg18: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(66)=ON
+	 DOUT OT#(66) OFF
+CASE 19
+	 PRINT "RunSeg19: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(67)=ON
+	 DOUT OT#(67) OFF
+CASE 20
+	 PRINT "RunSeg20: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(68)=ON
+	 DOUT OT#(68) OFF
+CASE 21
+	 PRINT "RunSeg21: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(69)=ON
+	 DOUT OT#(69) OFF
+CASE 22
+	 PRINT "RunSeg22: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(70)=ON
+	 DOUT OT#(70) OFF
+CASE 23
+	 PRINT "RunSeg23: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(71)=ON
+	 DOUT OT#(71) OFF
+CASE 24
+	 PRINT "RunSeg24: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 WAIT IN#(72)=ON
+	 DOUT OT#(72) OFF
+DEFAULT
+	 CALL JOB:Fault_Msg ARGF4 ARGF"Run Segment number is invalid"
+	 ABORT
+ENDSWITCH
+END

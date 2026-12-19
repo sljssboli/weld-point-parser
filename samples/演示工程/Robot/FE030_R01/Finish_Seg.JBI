@@ -1,0 +1,178 @@
+/JOB
+//NAME Finish_Seg
+///FOLDERNAME SYSTEM
+//POS
+///NPOS 0,0,0,0,0,0
+//ARGINFO
+///ARGTYPE B,S,,,,,,
+///COMMENT
+Segment No.
+Description
+
+
+
+
+
+
+//INST
+///DATE 2025/12/27 08:55
+///COMM Finish Segment
+///ATTR SC,RW
+///LVARS 0,1,0,0,1,0,0,0
+NOP
+'Finish_Seg(#ARG[1],#ARG[2])
+'Out Segment Do49-Do72
+'FINISH Segment Do73-Do96
+'LI000=ARG#(1);Segment number
+'LS000=ARG#(2);Step describe
+GETARG LI000 IARG#(1)
+GETARG LS000 IARG#(2)
+SWITCH LI000 CASE 1
+	 PRINT "FinishSeg1: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(73) ON
+	 DOUT OT#(49) ON
+CASE 2
+	 PRINT "FinishSeg2: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(74) ON
+	 DOUT OT#(50) ON
+CASE 3
+	 PRINT "FinishSeg3: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(75) ON
+	 DOUT OT#(51) ON
+CASE 4
+	 PRINT "FinishSeg4: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(76) ON
+	 DOUT OT#(52) ON
+CASE 5
+	 PRINT "FinishSeg5: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(77) ON
+	 DOUT OT#(53) ON
+CASE 6
+	 PRINT "FinishSeg6: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(78) ON
+	 DOUT OT#(54) ON
+CASE 7
+	 PRINT "FinishSeg7: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(79) ON
+	 DOUT OT#(55) ON
+CASE 8
+	 PRINT "FinishSeg8: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(80) ON
+	 DOUT OT#(56) ON
+CASE 9
+	 PRINT "FinishSeg9: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(81) ON
+	 DOUT OT#(57) ON
+CASE 10
+	 PRINT "FinishSeg10: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(82) ON
+	 DOUT OT#(58) ON
+CASE 11
+	 PRINT "FinishSeg11: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(83) ON
+	 DOUT OT#(59) ON
+CASE 12
+	 PRINT "FinishSeg12: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(84) ON
+	 DOUT OT#(60) ON
+CASE 13
+	 PRINT "FinishSeg13: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(85) ON
+	 DOUT OT#(61) ON
+CASE 14
+	 PRINT "FinishSeg14: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(86) ON
+	 DOUT OT#(62) ON
+CASE 15
+	 PRINT "FinishSeg15: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(87) ON
+	 DOUT OT#(63) ON
+CASE 16
+	 PRINT "FinishSeg16: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(88) ON
+	 DOUT OT#(64) ON
+CASE 17
+	 PRINT "FinishSeg17: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(89) ON
+	 DOUT OT#(65) ON
+CASE 18
+	 PRINT "FinishSeg18: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(90) ON
+	 DOUT OT#(66) ON
+CASE 19
+	 PRINT "FinishSeg19: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(91) ON
+	 DOUT OT#(67) ON
+CASE 20
+	 PRINT "FinishSeg20: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(92) ON
+	 DOUT OT#(68) ON
+CASE 21
+	 PRINT "FinishSeg21: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(93) ON
+	 DOUT OT#(69) ON
+CASE 22
+	 PRINT "FinishSeg22: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(94) ON
+	 DOUT OT#(70) ON
+CASE 23
+	 PRINT "FinishSeg23: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(95) ON
+	 DOUT OT#(71) ON
+CASE 24
+	 PRINT "FinishSeg24: %s" LS000
+	 PRINT "\ \n"
+	 MSG LS000
+	 DOUT OT#(96) ON
+	 DOUT OT#(72) ON
+DEFAULT
+	 CALL JOB:Fault_Msg ARGF4 ARGF"Application number is invalid"
+	 ABORT
+ENDSWITCH
+END

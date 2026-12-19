@@ -1,0 +1,300 @@
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using WeldPointChecker.App;
+
+namespace UiSnapshots;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length >= 3 && args[0] == "--existing")
+            return RunExistingLedger(args[1], args[2]);
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("usage: UiSnapshots <inputProject> <outputDir> <statePath> <snapshotDir> [runs]");
+            return 2;
+        }
+        string input = Path.GetFullPath(args[0]);
+        string output = Path.GetFullPath(args[1]);
+        string statePath = Path.GetFullPath(args[2]);
+        string snapshotDir = Path.GetFullPath(args[3]);
+        int runs = args.Length >= 5 && int.TryParse(args[4], out int n) ? n : 1;
+        string? lineName = args.Length >= 6 ? (args[5] == "auto" ? null : args[5]) : "机舱PLC18";
+        Directory.CreateDirectory(snapshotDir);
+
+        var app = new App();
+        app.InitializeComponent();
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+
+        var launchArgs = new List<string> { "--output", output, "--state", statePath };
+        if (!string.IsNullOrWhiteSpace(lineName)) { launchArgs.Add("--line-name"); launchArgs.Add(lineName); }
+        var launch = LaunchOptions.Parse(launchArgs.ToArray());
+        var window = new MainWindow(launch)
+        {
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -20000,
+            Top = -20000,
+            Width = 1160,
+            Height = 850
+        };
+        window.Show();
+        Pump(250);
+        SaveSnapshot(window, Path.Combine(snapshotDir, "idle.png"));
+
+        // 1) Exercise the real WPF DragOver -> Drop routed-event chain. DragEventArgs has an
+        // internal constructor; reflection lets the test raise the same event the OS drag source
+        // raises without moving the user's mouse.
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, new[] { input });
+        DragEventArgs overArgs = CreateDragEventArgs(data, window);
+        overArgs.RoutedEvent = DragDrop.DragOverEvent;
+        window.RaiseEvent(overArgs);
+        Pump(120);
+        SaveSnapshot(window, Path.Combine(snapshotDir, "dragging.png"));
+        var overlay = (FrameworkElement)window.FindName("DragOverlay");
+        if (overlay.Visibility != Visibility.Visible) throw new InvalidOperationException("drag overlay was not shown");
+        if (overArgs.Effects != DragDropEffects.Copy) throw new InvalidOperationException("WPF DragOver did not accept Copy: " + overArgs.Effects);
+
+        DragEventArgs dropArgs = CreateDragEventArgs(data, window);
+        dropArgs.RoutedEvent = DragDrop.DropEvent;
+        window.RaiseEvent(dropArgs);
+        WaitForBusyCycle(window, 180000);
+        var panels = (FrameworkElement)window.FindName("ResultPanel");
+        if (panels.Visibility != Visibility.Visible) throw new InvalidOperationException("WPF Drop did not produce the result panel");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
+
+        // 2) Raise a second full WPF DragOver -> Drop while the ResultPanel is visible. This is
+        // the regression test for "must close and reopen the application before the next import".
+        // The second run deliberately does not call RunCheckAsync directly.
+        if (runs >= 2)
+        {
+            DragEventArgs overAgain = CreateDragEventArgs(data, window);
+            overAgain.RoutedEvent = DragDrop.DragOverEvent;
+            window.RaiseEvent(overAgain);
+            Pump(120);
+            if (overAgain.Effects != DragDropEffects.Copy)
+                throw new InvalidOperationException("second WPF DragOver on ResultPanel was rejected: " + overAgain.Effects);
+            if (((FrameworkElement)window.FindName("DragOverlay")).Visibility != Visibility.Visible)
+                throw new InvalidOperationException("second WPF DragOver on ResultPanel did not show overlay");
+
+            DragEventArgs dropAgain = CreateDragEventArgs(data, window);
+            dropAgain.RoutedEvent = DragDrop.DropEvent;
+            window.RaiseEvent(dropAgain);
+            WaitForBusyCycle(window, 180000);
+            if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
+                throw new InvalidOperationException("second WPF Drop on ResultPanel did not produce the result panel");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
+        }
+
+        // 3) Exercise the independent Win32 WM_DROPFILES fallback as a third import. It is sent as
+        // an HDROP memory block to the real HWND, so both the WPF route and the fallback route
+        // are verified without system-wide mouse automation.
+        if (runs >= 3)
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            IntPtr hDrop = CreateDropFilesHandle(input);
+            if (!PostMessage(hwnd, 0x0233, hDrop, IntPtr.Zero))
+                throw new InvalidOperationException("PostMessage(WM_DROPFILES) failed: " + Marshal.GetLastWin32Error());
+            WaitForBusyCycle(window, 180000);
+            if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
+                throw new InvalidOperationException("WM_DROPFILES fallback did not produce the result panel");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
+        }
+
+        // A tiny private reflection bridge keeps the production UI free of test-only entry points.
+        MethodInfo method = typeof(MainWindow).GetMethod("RunCheckAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingMethodException("MainWindow.RunCheckAsync");
+        for (int i = 3; i < runs; i++)
+        {
+            // MainWindow owns its own CheckService; the override directory/state come from the
+            // persisted state file and the CLI launch options. Direct service invocation here would
+            // not show the result panel, so invoke the real window pipeline through reflection.
+            var task = (Task)method.Invoke(window, [input])!;
+            while (!task.IsCompleted)
+            {
+                Pump(30);
+            }
+            task.GetAwaiter().GetResult();
+            Pump(150);
+        }
+        if (runs > 3) SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
+
+        // Also exercise the friendly error panel with an unsupported Excel file.
+        string dummyXlsx = Path.Combine(snapshotDir, "_not_a_project.xlsx");
+        File.WriteAllText(dummyXlsx, "not-an-excel-file");
+        var errorTask = (Task)method.Invoke(window, [dummyXlsx])!;
+        while (!errorTask.IsCompleted) Pump(30);
+        errorTask.GetAwaiter().GetResult();
+        Pump(150);
+        SaveSnapshot(window, Path.Combine(snapshotDir, "error.png"));
+        try { File.Delete(dummyXlsx); } catch { }
+
+        window.Close();
+        Dispatcher.CurrentDispatcher.InvokeShutdown();
+        Console.WriteLine("snapshots written to " + snapshotDir);
+        return 0;
+    }
+
+    private static int RunExistingLedger(string statePathArg, string snapshotDirArg)
+    {
+        string statePath = Path.GetFullPath(statePathArg);
+        string snapshotDir = Path.GetFullPath(snapshotDirArg);
+        Directory.CreateDirectory(snapshotDir);
+
+        var app = new App();
+        app.InitializeComponent();
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        LaunchOptions launch = LaunchOptions.Parse(["--state", statePath]);
+        var window = new MainWindow(launch)
+        {
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -20000,
+            Top = -20000,
+            Width = 1180,
+            Height = 900
+        };
+        window.Show();
+        Pump(500);
+
+        var result = (FrameworkElement)window.FindName("ResultPanel");
+        if (result.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("saved ledger was not shown automatically after reopening");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_reopened.png"));
+        var projectTabs = (Panel)window.FindName("ProjectTabsPanel");
+        var stationTabs = (Panel)window.FindName("StationTabsPanel");
+        var grid = (DataGrid)window.FindName("PreviewGrid");
+        Console.WriteLine($"reopened ledger: projects={projectTabs.Children.Count} stations={stationTabs.Children.Count} rows={grid.Items.Count} columns={grid.Columns.Count}");
+        if (grid.Columns.Count < 4 || grid.Items.Count == 0)
+            throw new InvalidOperationException("persisted ledger is empty in the reopened window");
+
+        // Click another saved project if available, then switch worksheet, entirely by mouse-style button click.
+        if (projectTabs.Children.Count > 1 && projectTabs.Children[1] is Button projectButton)
+        {
+            projectButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(350);
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_other_project.png"));
+            Console.WriteLine($"project-switch rows={grid.Items.Count} columns={grid.Columns.Count}");
+        }
+        stationTabs = (Panel)window.FindName("StationTabsPanel");
+        if (stationTabs.Children.Count > 1 && stationTabs.Children[1] is Button stationButton)
+        {
+            stationButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(350);
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_other_station.png"));
+            Console.WriteLine($"station-switch rows={grid.Items.Count} columns={grid.Columns.Count}");
+        }
+
+        window.Close();
+        Dispatcher.CurrentDispatcher.InvokeShutdown();
+        return 0;
+    }
+
+    private static DragEventArgs CreateDragEventArgs(IDataObject data, Window window)
+    {
+        ConstructorInfo constructor = typeof(DragEventArgs)
+            .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(c => c.GetParameters().Length == 5);
+        return (DragEventArgs)constructor.Invoke([
+            data, DragDropKeyStates.None, DragDropEffects.Copy, window, new Point(280, 260)
+        ]);
+    }
+
+    private static void WaitForBusyCycle(Window window, int timeoutMs)
+    {
+        FieldInfo busyField = typeof(MainWindow).GetField("_isBusy", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException("MainWindow._isBusy");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool sawBusy = false;
+        while (clock.ElapsedMilliseconds < timeoutMs)
+        {
+            Pump(40);
+            bool busy = (bool)busyField.GetValue(window)!;
+            if (busy) sawBusy = true;
+            if (sawBusy && !busy) { Pump(160); return; }
+        }
+        throw new TimeoutException("window did not finish the drop-triggered check in time");
+    }
+
+    private static IntPtr CreateDropFilesHandle(string path)
+    {
+        const uint GMEM_MOVEABLE = 0x0002;
+        const uint GMEM_ZEROINIT = 0x0040;
+        byte[] pathBytes = Encoding.Unicode.GetBytes(path + "\0\0");
+        byte[] header = new byte[20];
+        BitConverter.GetBytes((uint)20).CopyTo(header, 0);   // DROPFILES.pFiles
+        BitConverter.GetBytes(1).CopyTo(header, 16);         // DROPFILES.fWide = TRUE
+        IntPtr hGlobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, (UIntPtr)(uint)(header.Length + pathBytes.Length));
+        if (hGlobal == IntPtr.Zero) throw new InvalidOperationException("GlobalAlloc failed: " + Marshal.GetLastWin32Error());
+        IntPtr pointer = GlobalLock(hGlobal);
+        if (pointer == IntPtr.Zero) throw new InvalidOperationException("GlobalLock failed: " + Marshal.GetLastWin32Error());
+        try
+        {
+            Marshal.Copy(header, 0, pointer, header.Length);
+            Marshal.Copy(pathBytes, 0, IntPtr.Add(pointer, header.Length), pathBytes.Length);
+        }
+        finally
+        {
+            GlobalUnlock(hGlobal);
+        }
+        return hGlobal;
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(15, milliseconds))
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void SaveSnapshot(Window window, string path)
+    {
+        if (window.Content is not FrameworkElement root) throw new InvalidOperationException("window content missing");
+        root.UpdateLayout();
+        int width = Math.Max(1, (int)Math.Ceiling(root.ActualWidth));
+        int height = Math.Max(1, (int)Math.Ceiling(root.ActualHeight));
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(root);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using FileStream stream = File.Create(path);
+        encoder.Save(stream);
+        Console.WriteLine($"snapshot {Path.GetFileName(path)} {width}x{height}");
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalUnlock(IntPtr hMem);
+}
