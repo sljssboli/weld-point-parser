@@ -204,9 +204,9 @@ public sealed class CheckService
         int totalConfigs = project.Models.Sum(m => m.Configs.Count);
         int enabledConfigs = enabledModels.Sum(m => m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
         string disabled = scope.DisabledModels.Count > 0
-            ? " · 已关闭主车型 " + string.Join("、", scope.DisabledModels)
+            ? " · 已关闭主程序号 " + string.Join("、", scope.DisabledModels)
             : "";
-        return $"启用主车型 {modelCodes} · Config {enabledConfigs}/{totalConfigs}{disabled}";
+        return $"启用主程序号 {modelCodes} · Config {enabledConfigs}/{totalConfigs}{disabled}";
     }
 
     private static string MakeUniqueLabel(IReadOnlyList<RunLedger> previousRuns, DateTimeOffset now)
@@ -289,7 +289,9 @@ public sealed class CheckService
                 {
                     工作表 = r.Station,
                     Robot = r.Robot,
-                    主车型 = r.ModelDisplayName,
+                    主程序号 = r.MainCase,
+                    车型代号 = model?.ModelCode,
+                    主车型 = model?.DisplayName ?? $"主程序 {r.ModelKey}",
                     Config = config?.Lane ?? 0,
                     原始分支 = r.OriginalBranch,
                     焊点数量 = r.SpotCount,
@@ -332,6 +334,8 @@ public sealed class CheckService
                 .OrderBy(m => m.MainCase, NaturalStringComparer.Instance)
                 .Select(m => new
                 {
+                    主程序号 = m.MainCase,
+                    车型代号 = m.ModelCode,
                     主车型 = m.DisplayName,
                     配置 = m.Configs.OrderBy(c => c.Lane).Select(c => new
                     {

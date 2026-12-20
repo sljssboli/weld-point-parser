@@ -34,7 +34,7 @@ internal static class Program
             ("核对流程：样表格式、仅列实际配置、同日起追加列、变更留痕", TestPipelineHistory),
             ("ZIP 输入与错误输入提示", TestZipAndInvalidInput),
             ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine),
-            ("核对范围开关：主车型/Config 手动关闭、输出过滤、重开恢复", TestScopeSwitches)
+            ("核对范围开关：主程序号/Config 手动关闭、车型代号手填、输出过滤与重开恢复", TestScopeSwitches)
         ];
 
         foreach ((string name, Action body) in tests)
@@ -192,12 +192,12 @@ internal static class Program
         AssertEqual("20261219", fe020.Get("D2"), "date header");
         AssertEqual("焊点数量", fe020.Get("D3"), "count header");
         AssertEqual("FE020_R01", fe020.Get("A4"), "first robot");
-        AssertEqual("4(T1E)", fe020.Get("B4"), "first model");
+        AssertEqual("主程序 4", fe020.Get("B4"), "first program number before engineer enters a model code");
         AssertEqual("1", fe020.Get("C4"), "first config");
         AssertEqual("11", fe020.Get("D4"), "first count");
-        AssertEqual("5(T1E24FL)", fe020.Get("B11"), "model block 2");
+        AssertEqual("主程序 5", fe020.Get("B11"), "program 5 block");
         AssertEqual("50", fe020.Get("C11"), "first T1E24FL config uses real I003 CASE value");
-        AssertEqual("6(T1TP)", fe020.Get("B16"), "model block 3");
+        AssertEqual("主程序 6", fe020.Get("B16"), "program 6 block");
         AssertEqual("7", fe020.Get("D19"), "T1TP PHEV count");
         AssertEqual("FE020_R02", fe020.Get("A20"), "second robot");
         AssertEqual("7", fe020.Get("D35"), "second robot last count");
@@ -426,7 +426,8 @@ internal static class Program
         var times = new Queue<DateTimeOffset>(
         [
             Offset(2026, 12, 20, 10, 0, 1), Offset(2026, 12, 20, 10, 0, 2),
-            Offset(2026, 12, 20, 10, 0, 3), Offset(2026, 12, 20, 10, 0, 4)
+            Offset(2026, 12, 20, 10, 0, 3), Offset(2026, 12, 20, 10, 0, 4),
+            Offset(2026, 12, 20, 10, 0, 5)
         ]);
         var service = new CheckService(() => times.Dequeue());
         var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "机舱PLC18" };
@@ -439,16 +440,32 @@ internal static class Program
         AssertSequence(["1", "2", "3", "4", "5", "6"],
             ledger.Models.OrderBy(m => m.MainCase, NaturalStringComparer.Instance).Select(m => m.MainCase));
         AssertTrue(ledger.Models.Where(m => m.MainCase is "1" or "2" or "3")
-            .All(m => m.Configs.Count == 1 && m.Configs[0].RawKey == "1"), "disabled branches appear as available scope choices");
-        AssertTrue(ledger.Models.Any(m => m.DisplayName == "4(T1E)" && m.Configs.Count >= 2), "observed Config choices stored");
+            .All(m => m.Configs.Count == 0), "unused branches do not invent Config 1; only real program numbers are listed");
+        AssertTrue(ledger.Models.Any(m => m.MainCase == "4" && m.DisplayName == "主程序 4" && m.ModelCode is null &&
+                                           m.Configs.Count >= 2), "neutral program label and observed Config choices stored");
 
         ModelGroupLedger model4 = ledger.Models.First(m => m.MainCase == "4");
-        ledger.Scope.DisabledModels.Add(model4.Key);
+        AssertTrue(first.PreviewRows.Any(r => r.Model == "主程序 4"),
+            "before engineer fills a code, workbook uses the neutral program number label");
+        model4.ModelCode = "T1E-手填";
+        model4.ModelCodeIsManual = true;
+        model4.NormalizeLabel();
         store.Save(state);
+        CheckOutcome manualCodeRun = service.Run(project, options);
+        AssertTrue(manualCodeRun.PreviewRows.Any(r => r.Model == "T1E-手填"), "engineer-entered model code is used in output");
+        AssertTrue(manualCodeRun.PreviewRows.All(r => r.Model != "主程序 4"), "auto-derived wrapper name is not used");
+        AssertEqual("T1E-手填", store.Load().Projects.Single().Models.First(m => m.MainCase == "4").DisplayName,
+            "manual model code persists");
+
+        var codeState = store.Load();
+        ProjectLedger codeLedger = codeState.Projects.Single();
+        ModelGroupLedger codedModel4 = codeLedger.Models.First(m => m.MainCase == "4");
+        codeLedger.Scope.DisabledModels.Add(codedModel4.Key);
+        store.Save(codeState);
         CheckOutcome second = service.Run(project, options);
-        AssertTrue(second.PreviewRows.All(r => r.Model != model4.DisplayName), "disabled main model removed from new workbook");
-        AssertTrue(second.PreviewRows.Count < first.PreviewRows.Count, "disabled main model reduced output rows");
-        AssertTrue(store.Load().Projects.Single().Scope.DisabledModels.Contains(model4.Key), "manual model switch persists");
+        AssertTrue(second.PreviewRows.All(r => r.Model != "T1E-手填"), "disabled main program number removed from new workbook");
+        AssertTrue(second.PreviewRows.Count < manualCodeRun.PreviewRows.Count, "disabled main program reduced output rows");
+        AssertTrue(store.Load().Projects.Single().Scope.DisabledModels.Contains(codedModel4.Key), "manual program switch persists");
 
         var state2 = store.Load();
         ProjectLedger ledger2 = state2.Projects.Single();
@@ -469,9 +486,26 @@ internal static class Program
         store.Save(state3);
         CheckOutcome fourth = service.Run(project, options);
         AssertEqual(first.PreviewRows.Count, fourth.PreviewRows.Count, "re-enabling all switches restores original rows");
-        AssertTrue(fourth.PreviewRows.Any(r => r.Model == model4.DisplayName), "re-enabled model returns");
+        AssertTrue(fourth.PreviewRows.Any(r => r.Model == "T1E-手填"), "re-enabled model returns with manual code");
         AssertTrue(fourth.PreviewRows.Any(r => r.Model == model5.DisplayName && r.Config == config5.Lane),
             "re-enabled Config returns");
+
+        // Simulate a v3 ledger from v1.4.0: auto-derived labels and invented Config 1 for an
+        // unused branch are removed on load; engineer-entered codes remain unsupported there.
+        var oldState = store.Load();
+        oldState.SchemaVersion = 3;
+        ModelGroupLedger oldInactive = oldState.Projects.Single().Models.First(m => m.MainCase == "1");
+        oldInactive.DisplayName = "1(T15)";
+        oldInactive.Configs = [new ConfigLaneLedger { RawKey = "1", Lane = 1 }];
+        oldState.Projects.Single().Models.First(m => m.MainCase == "4").ModelCode = null;
+        oldState.Projects.Single().Models.First(m => m.MainCase == "4").ModelCodeIsManual = false;
+        store.Save(oldState);
+        LedgerState migrated = store.Load();
+        AssertEqual(LedgerState.CurrentSchemaVersion, migrated.SchemaVersion, "v3 ledger migrated to v4");
+        AssertEqual("主程序 1", migrated.Projects.Single().Models.First(m => m.MainCase == "1").DisplayName,
+            "auto-derived model name replaced by neutral program number");
+        AssertEqual(0, migrated.Projects.Single().Models.First(m => m.MainCase == "1").Configs.Count,
+            "invented placeholder Config1 pruned");
     }
 
     private static void TestZipAndInvalidInput()

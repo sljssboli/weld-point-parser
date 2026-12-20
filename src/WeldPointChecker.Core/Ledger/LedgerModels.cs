@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
+
 namespace WeldPointChecker.Core.Ledger;
 
 public sealed class LedgerState
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string? OutputDirectory { get; set; }
     public string? LastWorkbookPath { get; set; }
@@ -60,7 +62,34 @@ public sealed class ModelGroupLedger
     public string MainCase { get; set; } = "";
     public string Name { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    /// <summary>Engineer-entered model code for this MAIN program number. Empty until filled.</summary>
+    public string? ModelCode { get; set; }
+    public bool ModelCodeIsManual { get; set; }
     public List<ConfigLaneLedger> Configs { get; set; } = [];
+
+    [JsonIgnore]
+    public string ProgramLabel =>
+        $"主程序 {(string.IsNullOrWhiteSpace(MainCase) ? Key : MainCase)}";
+
+    /// <summary>
+    /// Display names are never inferred from wrapper job names. Until the engineer types a
+    /// model code the label stays the neutral program number. A manual code wins everywhere
+    /// (scope panel, ledger table and exported workbook).
+    /// </summary>
+    public void NormalizeLabel()
+    {
+        if (ModelCodeIsManual && !string.IsNullOrWhiteSpace(ModelCode))
+        {
+            ModelCode = ModelCode.Trim();
+            DisplayName = ModelCode;
+        }
+        else
+        {
+            ModelCode = null;
+            ModelCodeIsManual = false;
+            DisplayName = ProgramLabel;
+        }
+    }
 }
 
 public sealed class ConfigLaneLedger

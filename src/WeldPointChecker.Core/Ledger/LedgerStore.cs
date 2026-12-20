@@ -29,7 +29,12 @@ public sealed class LedgerStore(string statePath)
             string json = File.ReadAllText(StatePath, Encoding.UTF8);
             LedgerState? state = JsonSerializer.Deserialize<LedgerState>(json, JsonOptions);
             if (state is null) return new LedgerState();
-            if (state.SchemaVersion != LedgerState.CurrentSchemaVersion)
+            if (state.SchemaVersion == 3)
+            {
+                MigrateV3ToV4(state);
+                state.SchemaVersion = LedgerState.CurrentSchemaVersion;
+            }
+            else if (state.SchemaVersion != LedgerState.CurrentSchemaVersion)
             {
                 // v1 numbered Config blocks sequentially (1.., 11.., 21..). v2 uses the real
                 // I003 CASE values and must not mix its history columns with the old layout.
@@ -40,6 +45,8 @@ public sealed class LedgerStore(string statePath)
             {
                 project.Scope ??= new ProjectScopeSettings();
                 project.Scope.Normalize();
+                foreach (ModelGroupLedger model in project.Models ?? [])
+                    model.NormalizeLabel();
             }
             state.LastWorkbookPath = string.IsNullOrWhiteSpace(state.LastWorkbookPath)
                 ? null
@@ -60,6 +67,47 @@ public sealed class LedgerStore(string statePath)
                 // Ignore backup failures; the original state file is left untouched.
             }
             return new LedgerState();
+        }
+    }
+
+    /// <summary>
+    /// v3 (v1.4.0) still carried wrapper-derived model names and invented Config 1 for
+    /// COMM-disabled branches. Switch to neutral program-number labels and keep only Configs
+    /// that actually occur in a saved run. Engineer scope selections stay untouched.
+    /// </summary>
+    private static void MigrateV3ToV4(LedgerState state)
+    {
+        foreach (ProjectLedger project in state.Projects ?? [])
+        {
+            var observedByModel = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+            foreach (RunLedger run in project.Runs ?? [])
+            {
+                foreach (string key in run.Counts.Keys)
+                {
+                    string[] parts = key.Split('\u001F');
+                    if (parts.Length != 4 || !int.TryParse(parts[3], out int lane)) continue;
+                    if (!observedByModel.TryGetValue(parts[2], out HashSet<int>? lanes))
+                    {
+                        lanes = [];
+                        observedByModel[parts[2]] = lanes;
+                    }
+                    lanes.Add(lane);
+                }
+            }
+            foreach (ModelGroupLedger model in project.Models ?? [])
+            {
+                observedByModel.TryGetValue(model.Key, out HashSet<int>? lanes);
+                model.Configs = (model.Configs ?? []).Where(c => lanes is not null && lanes.Contains(c.Lane)).ToList();
+                model.ModelCode = null;
+                model.ModelCodeIsManual = false;
+                model.NormalizeLabel();
+                if (project.Scope is not null &&
+                    project.Scope.DisabledConfigs.TryGetValue(model.Key, out List<string>? disabled))
+                {
+                    disabled.RemoveAll(raw => model.Configs.All(c => !string.Equals(c.RawKey, raw, StringComparison.Ordinal)));
+                    if (disabled.Count == 0) project.Scope.DisabledConfigs.Remove(model.Key);
+                }
+            }
         }
     }
 

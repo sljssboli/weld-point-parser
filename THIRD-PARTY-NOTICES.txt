@@ -1,4 +1,4 @@
-WeldPointChecker 1.4.0 — Third-party notices
+WeldPointChecker 1.5.0 — Third-party notices
 ============================================
 
 This application is distributed as a single self-contained executable. Its

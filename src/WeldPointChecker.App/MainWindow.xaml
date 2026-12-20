@@ -551,7 +551,7 @@
                         <StackPanel Grid.Row="0">
                             <TextBlock Text="SCOPE SWITCHES" FontSize="9.5" FontWeight="SemiBold"
                                        Foreground="#899D9B"/>
-                            <TextBlock Text="核对范围 · 显式开关" FontSize="18" FontWeight="Bold"
+                            <TextBlock Text="核对范围 · 主程序号 / Config" FontSize="17" FontWeight="Bold"
                                        Foreground="{StaticResource InkBrush}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <TextBlock x:Name="ScopeSummaryText" Grid.Row="1" Margin="0,10,0,0"

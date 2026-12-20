@@ -89,18 +89,17 @@ public static class ProfileMapper
                 {
                     Key = observed.Key.ModelKey,
                     MainCase = observed.Key.MainCase,
-                    Name = observed.Key.ModelName,
-                    DisplayName = observed.Key.ModelDisplayName
+                    Name = observed.Key.ModelName
                 };
                 project.Models.Add(group);
             }
             else
             {
-                // Keep the latest canonical domain label (e.g. all 4(T1E*) variants merge
-                // into 4(T1E)) while stable identity remains the MAIN CASE value.
+                // Wrapper job names are only an internal hint. The engineer-owned model code
+                // (or the neutral "主程序 N" label) is what the UI and workbook display.
                 group.Name = observed.Key.ModelName;
-                group.DisplayName = observed.Key.ModelDisplayName;
             }
+            group.NormalizeLabel();
 
             foreach (string rawKey in observed.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal)
                          .OrderBy(k => int.TryParse(k, out int n) ? n : int.MaxValue)
@@ -113,7 +112,7 @@ public static class ProfileMapper
         }
 
         // Also persist models discovered structurally from MAIN's I001 wrapper branches even
-        // when the site COMM-disabled them (e.g. T15/T11/T15C). This makes every real choice
+        // when the site COMM-disabled them. This makes every real program-number choice
         // visible to the engineer's manual switches without pre-selecting or auto-disabling it.
         foreach (ScopeModelCandidate candidate in analysis.ModelCatalog)
         {
@@ -125,13 +124,13 @@ public static class ProfileMapper
                 {
                     Key = candidate.ModelKey,
                     MainCase = candidate.MainCase,
-                    Name = candidate.ModelName,
-                    DisplayName = candidate.ModelDisplayName
+                    Name = candidate.ModelName
                 };
                 project.Models.Add(group);
             }
-            if (group.Configs.Count == 0)
-                group.Configs.Add(new ConfigLaneLedger { RawKey = "1", Lane = 1 });
+            // Do not invent Config 1 for a branch that never produced a welding row. Only
+            // Configs actually used by analysis are listed as switches.
+            group.NormalizeLabel();
         }
     }
 }

@@ -79,8 +79,7 @@ public static class WorkbookComposer
                 {
                     modelsByKey.TryGetValue(modelKey, out ModelGroupLedger? model);
                     string displayName = model?.DisplayName
-                        ?? robot.Rows.FirstOrDefault(r => r.ModelKey == modelKey)?.ModelDisplayName
-                        ?? modelKey;
+                        ?? $"主程序 {modelKey}";
                     var lines = new List<WorkbookConfigLine>();
 
                     foreach (int lane in configsByModel[modelKey])

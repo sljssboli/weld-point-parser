@@ -121,17 +121,12 @@ public partial class MainWindow : Window
                         {
                             Key = candidate.ModelKey,
                             MainCase = candidate.MainCase,
-                            Name = candidate.ModelName,
-                            DisplayName = candidate.ModelDisplayName
+                            Name = candidate.ModelName
                         };
                         project.Models.Add(group);
                         changed = true;
                     }
-                    if (group.Configs.Count == 0)
-                    {
-                        group.Configs.Add(new ConfigLaneLedger { RawKey = "1", Lane = 1 });
-                        changed = true;
-                    }
+                    group.NormalizeLabel();
                 }
             }
             catch { /* source archive/moved: keep the already persisted choices */ }
@@ -545,6 +540,7 @@ public partial class MainWindow : Window
         ShowBusy(inputPath);
         _workflow.Begin(InputDisplayName(inputPath));
         RenderWorkflowPanel();
+        RenderScopePanel();
         try
         {
             var options = new CheckOptions
@@ -602,6 +598,7 @@ public partial class MainWindow : Window
         {
             _isBusy = false;
             RefreshRecentButton();
+            RenderScopePanel();
         }
     }
 
@@ -656,7 +653,7 @@ public partial class MainWindow : Window
         int enabledConfigs = models.Sum(m =>
             m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
         ScopeSummaryText.Text =
-            $"{project.LineName} · 主车型 {enabledModels}/{models.Count} · Config {enabledConfigs}/{totalConfigs} 已启用";
+            $"{project.LineName} · 主程序号 {enabledModels}/{models.Count} · Config {enabledConfigs}/{totalConfigs} 已启用";
         ScopeResetButton.IsEnabled = !_isBusy &&
                                      (scope.DisabledModels.Count > 0 || scope.DisabledConfigs.Count > 0);
 
@@ -675,22 +672,50 @@ public partial class MainWindow : Window
             var stack = new StackPanel();
             var modelCheck = new CheckBox
             {
-                Content = model.DisplayName,
+                Content = model.ProgramLabel,
                 IsChecked = modelEnabled,
                 Style = (Style)FindResource("ModelScopeCheckStyle"),
                 Tag = model.Key,
                 IsEnabled = !_isBusy,
                 ToolTip = modelEnabled
-                    ? "主车型开关：开启。点击关闭后，下一次核对该主车型全部 Config 不写入。"
-                    : "主车型开关：已关闭。点击开启。"
+                    ? "主程序号开关：开启。点击关闭后，下一次核对该主程序号全部 Config 不写入。"
+                    : "主程序号开关：已关闭。点击开启。"
             };
             modelCheck.Click += ScopeModelToggle_Click;
             stack.Children.Add(modelCheck);
 
+            var codeRow = new DockPanel { Margin = new Thickness(3, 2, 3, 5), LastChildFill = true };
+            codeRow.Children.Add(new TextBlock
+            {
+                Text = "车型代号",
+                Width = 55,
+                FontSize = 10.5,
+                Foreground = WorkflowBrush("#7F9593"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var codeBox = new TextBox
+            {
+                Text = model.ModelCode ?? "",
+                Tag = model.Key,
+                MaxLength = 30,
+                FontSize = 11.5,
+                Padding = new Thickness(6, 3, 6, 3),
+                Foreground = WorkflowBrush("#274950"),
+                Background = WorkflowBrush("#FFFFFD"),
+                BorderBrush = WorkflowBrush("#D4E0D8"),
+                BorderThickness = new Thickness(1),
+                IsEnabled = !_isBusy,
+                ToolTip = "工程师手动填写：该主程序号对应的车型代号。留空时显示“主程序 N”；填写后台账/Excel 的主车型列使用这里的代号。"
+            };
+            codeBox.LostKeyboardFocus += ScopeModelCode_LostFocus;
+            codeBox.KeyDown += ScopeModelCode_KeyDown;
+            codeRow.Children.Add(codeBox);
+            stack.Children.Add(codeRow);
+
             int configsOn = model.Configs.Count(c => scope.IsConfigEnabled(model.Key, c.RawKey));
             stack.Children.Add(new TextBlock
             {
-                Text = $"Config · {configsOn}/{model.Configs.Count} 启用",
+                Text = model.Configs.Count == 0 ? "Config：未用到" : $"Config · {configsOn}/{model.Configs.Count} 启用",
                 FontSize = 10.5,
                 Foreground = WorkflowBrush("#819594"),
                 Margin = new Thickness(3, 0, 0, 4)
@@ -706,7 +731,7 @@ public partial class MainWindow : Window
                     Style = (Style)FindResource("ConfigScopeCheckStyle"),
                     Tag = model.Key + "\u001F" + config.RawKey,
                     IsEnabled = !_isBusy && modelEnabled,
-                    ToolTip = $"主车型 {model.DisplayName} 的 Config {config.RawKey} 开关"
+                    ToolTip = $"主程序号 {model.MainCase} 的 Config {config.RawKey} 开关"
                 };
                 chip.Click += ScopeConfigToggle_Click;
                 configWrap.Children.Add(chip);
@@ -715,6 +740,64 @@ public partial class MainWindow : Window
             card.Child = stack;
             ScopeModelsPanel.Children.Add(card);
         }
+    }
+
+    private void ScopeModelCode_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box) CommitScopeModelCode(box);
+    }
+
+    private void ScopeModelCode_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox box) return;
+        e.Handled = true;
+        CommitScopeModelCode(box);
+    }
+
+    private void CommitScopeModelCode(TextBox box)
+    {
+        if (_isBusy || _selectedProject is null || box.Tag is not string modelKey) return;
+        ModelGroupLedger? model = _selectedProject.Models.FirstOrDefault(m =>
+            string.Equals(m.Key, modelKey, StringComparison.Ordinal));
+        if (model is null) return;
+        string entered = box.Text.Trim();
+        string previousCode = model.ModelCode ?? "";
+        bool previousManual = model.ModelCodeIsManual;
+        string previousDisplay = model.DisplayName;
+        bool same = previousManual
+            ? string.Equals(entered, previousCode, StringComparison.Ordinal)
+            : entered.Length == 0;
+        if (same) return;
+        model.ModelCode = entered.Length == 0 ? null : entered;
+        model.ModelCodeIsManual = entered.Length > 0;
+        model.NormalizeLabel();
+        try
+        {
+            _store.Save(_state);
+        }
+        catch (Exception ex)
+        {
+            model.ModelCode = previousCode.Length == 0 ? null : previousCode;
+            model.ModelCodeIsManual = previousManual;
+            model.DisplayName = previousDisplay;
+            box.Text = previousCode;
+            MessageBox.Show(this, "车型代号未能保存：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        RefreshLedgerForModelCodeChange();
+    }
+
+    private void RefreshLedgerForModelCodeChange()
+    {
+        if (_selectedProject is null) return;
+        _ledgerSheets = BuildLedgerSheets(_selectedProject);
+        if (_ledgerSheets.Count == 0) return;
+        string station = _selectedStation ?? _ledgerSheets[0].Name;
+        if (_ledgerSheets.All(s => !string.Equals(s.Name, station, StringComparison.OrdinalIgnoreCase)))
+            station = _ledgerSheets[0].Name;
+        _selectedStation = station;
+        RenderLedgerStation(station);
     }
 
     private void ScopeModelToggle_Click(object sender, RoutedEventArgs e)

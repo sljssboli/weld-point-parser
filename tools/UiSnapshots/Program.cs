@@ -261,6 +261,36 @@ internal static class Program
         Console.WriteLine($"scope reset all on: rows={grid.Items.Count}");
         SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_reset.png"));
 
+        // Engineer fills the model code for program number 4. No wrapper-derived T1E is
+        // accepted automatically: blank stays "主程序 4" until this box is filled.
+        var scopePanelForCode = (StackPanel)window.FindName("ScopeModelsPanel");
+        TextBox? codeBox = FindVisualChildren<TextBox>(scopePanelForCode)
+            .FirstOrDefault(t => t.Tag?.ToString() == "4");
+        if (codeBox is null) throw new InvalidOperationException("missing editable model code box for program 4");
+        if (!grid.Items.Cast<LedgerRowView>().Any(r => r.Model == "主程序 4"))
+            throw new InvalidOperationException("blank model code should use neutral program number label");
+        codeBox.Text = "T1E-手填";
+        MethodInfo commitCode = typeof(MainWindow).GetMethod("CommitScopeModelCode",
+            BindingFlags.Instance | BindingFlags.NonPublic) ?? throw new MissingMethodException("CommitScopeModelCode");
+        commitCode.Invoke(window, [codeBox]);
+        Pump(300);
+        if (!grid.Items.Cast<LedgerRowView>().Any(r => r.Model == "T1E-手填"))
+            throw new InvalidOperationException("engineer-entered model code did not replace the ledger label");
+        var savedAfterCode = new WeldPointChecker.Core.Ledger.LedgerStore(statePath).Load();
+        if (!savedAfterCode.Projects.Any(p => p.Models.Any(m => m.MainCase == "4" &&
+                m.ModelCodeIsManual && m.ModelCode == "T1E-手填")))
+            throw new InvalidOperationException("engineer-entered model code was not persisted");
+        Console.WriteLine("model code filled for program 4: ledger labels updated and persisted");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_model_code_filled.png"));
+
+        codeBox.Text = "";
+        commitCode.Invoke(window, [codeBox]);
+        Pump(300);
+        if (!grid.Items.Cast<LedgerRowView>().Any(r => r.Model == "主程序 4") ||
+            grid.Items.Cast<LedgerRowView>().Any(r => r.Model == "T1E-手填"))
+            throw new InvalidOperationException("clearing manual model code did not restore neutral program label");
+        Console.WriteLine("model code cleared: neutral 主程序 4 label restored");
+
         window.Close();
         Dispatcher.CurrentDispatcher.InvokeShutdown();
         return 0;
