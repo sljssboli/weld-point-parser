@@ -16,6 +16,7 @@ using WeldPointChecker.Core.Analysis;
 using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
+using WeldPointChecker.Core.Workflow;
 
 namespace WeldPointChecker.App;
 
@@ -24,6 +25,9 @@ public partial class MainWindow : Window
     private readonly LaunchOptions _launch;
     private readonly CheckService _service = new();
     private readonly LedgerStore _store;
+    private readonly WorkflowStore _workflowStore;
+    private readonly WorkflowStateMachine _workflow = new();
+    private WorkflowDefinition _workflowDefinition;
     private LedgerState _state;
     private string _outputDirectory;
     private CheckOutcome? _lastOutcome;
@@ -39,7 +43,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         Title = $"焊点清点台 v{AppInfo.Version} · WeldPointChecker";
         _launch = launch;
-        _store = new LedgerStore(launch.StatePath ?? LedgerStore.DefaultStatePath);
+        string statePath = launch.StatePath ?? LedgerStore.DefaultStatePath;
+        _store = new LedgerStore(statePath);
+        _workflowStore = new WorkflowStore(WorkflowStore.PathForState(statePath));
+        _workflowDefinition = _workflowStore.Load();
+        if (!File.Exists(_workflowStore.WorkflowPath))
+        {
+            try { _workflowStore.Save(_workflowDefinition); } catch { /* optional presentation preference */ }
+        }
         _state = _store.Load();
         _outputDirectory = Path.GetFullPath(
             launch.OutputDirectory ?? _state.OutputDirectory ?? CheckService.DefaultOutputDirectory);
@@ -54,6 +65,7 @@ public partial class MainWindow : Window
 
         UpdateOutputBar();
         RefreshRecentButton();
+        RenderWorkflowPanel();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -85,6 +97,8 @@ public partial class MainWindow : Window
 
     private void ShowIdle()
     {
+        _workflow.ResetToIdle();
+        RenderWorkflowPanel();
         IdlePanel.Visibility = Visibility.Visible;
         BusyPanel.Visibility = Visibility.Collapsed;
         ResultPanel.Visibility = Visibility.Collapsed;
@@ -97,12 +111,17 @@ public partial class MainWindow : Window
         ResultPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         BusyPanel.Visibility = Visibility.Visible;
+        string displayName = InputDisplayName(inputPath);
+        BusyTitle.Text = "正在核对「" + displayName + "」…";
+        BusyDetail.Text = "正在读取机器人工程 …";
+    }
+
+    private static string InputDisplayName(string inputPath)
+    {
         string displayName = inputPath;
         try { displayName = Path.GetFileName(Path.TrimEndingDirectorySeparator(inputPath)); }
         catch { /* keep the full input as display name */ }
-        if (string.IsNullOrWhiteSpace(displayName)) displayName = inputPath;
-        BusyTitle.Text = "正在核对「" + displayName + "」…";
-        BusyDetail.Text = "正在读取机器人工程 …";
+        return string.IsNullOrWhiteSpace(displayName) ? inputPath : displayName;
     }
 
     private void ShowError(string message)
@@ -130,6 +149,8 @@ public partial class MainWindow : Window
         project ??= projects.FirstOrDefault(p => p.Runs.Any(r =>
             string.Equals(r.OutputPath, _state.LastWorkbookPath, StringComparison.OrdinalIgnoreCase)));
         project ??= projects.OrderByDescending(p => ParseRunTimestamp(p.Runs[^1].Timestamp)).First();
+        _workflow.ResetToIdle("历史台账已保存，等待导入下一个工程");
+        RenderWorkflowPanel();
         ShowLedger(project, null, null);
     }
 
@@ -327,19 +348,19 @@ public partial class MainWindow : Window
         {
             Header = "Robot",
             Binding = new Binding(nameof(LedgerRowView.RobotText)),
-            Width = new DataGridLength(130)
+            Width = new DataGridLength(155)
         });
         PreviewGrid.Columns.Add(new DataGridTextColumn
         {
             Header = "主车型",
             Binding = new Binding(nameof(LedgerRowView.ModelText)),
-            Width = new DataGridLength(145)
+            Width = new DataGridLength(175)
         });
         PreviewGrid.Columns.Add(new DataGridTextColumn
         {
             Header = "Config",
             Binding = new Binding(nameof(LedgerRowView.Config)),
-            Width = new DataGridLength(78)
+            Width = new DataGridLength(88)
         });
 
         for (int i = 0; i < _selectedProject.Runs.Count; i++)
@@ -366,7 +387,8 @@ public partial class MainWindow : Window
                 Header = header,
                 Binding = new Binding($"Cells[{i}]"),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                MinWidth = 112,
+                MinWidth = 132,
+                MaxWidth = 260,
                 HeaderStyle = (Style)FindResource("PreviewHeaderStyle")
             });
         }
@@ -470,6 +492,8 @@ public partial class MainWindow : Window
         RefreshRecentButton();
         HideDragOverlay();
         ShowBusy(inputPath);
+        _workflow.Begin(InputDisplayName(inputPath));
+        RenderWorkflowPanel();
         try
         {
             var options = new CheckOptions
@@ -482,7 +506,13 @@ public partial class MainWindow : Window
             {
                 if (_isBusy) BusyDetail.Text = message;
             });
-            CheckOutcome outcome = await Task.Run(() => _service.Run(inputPath, options, progress));
+            var stageProgress = new Progress<string>(stageId =>
+            {
+                if (!_isBusy) return;
+                _workflow.Enter(stageId);
+                RenderWorkflowPanel();
+            });
+            CheckOutcome outcome = await Task.Run(() => _service.Run(inputPath, options, progress, default, stageProgress));
             _lastOutcome = outcome;
             _state = _store.Load();
             _outputDirectory = outcome.OutputDirectory;
@@ -490,21 +520,29 @@ public partial class MainWindow : Window
                 p.Runs.Any(r => string.Equals(r.OutputPath, outcome.WorkbookPath, StringComparison.OrdinalIgnoreCase)));
             if (ledgerProject is null)
             {
+                _workflow.Fail("核对表已生成，但本轮没有写入本机台账。");
+                RenderWorkflowPanel();
                 ShowError("核对表已生成，但本机台账中没有找到这次记录，无法显示历史台账。\n\n" + outcome.WorkbookPath);
             }
             else
             {
                 _selectedStation = null;
+                _workflow.Complete("本轮已写入台账；右侧已追加最新一轮列，可继续导入下一个工程。");
                 ShowLedger(ledgerProject, outcome, null);
+                RenderWorkflowPanel();
             }
         }
         catch (WeldInputException ex)
         {
+            _workflow.Fail(ex.Message);
+            RenderWorkflowPanel();
             ShowError(ex.Message);
         }
         catch (Exception ex)
         {
             LogError(ex);
+            _workflow.Fail(ex.Message);
+            RenderWorkflowPanel();
             ShowError(
                 "核对过程中出现异常：\n" + ex.Message +
                 "\n\n请确认工程文件未被其他程序占用，然后重新拖入工程重试。如仍失败，可查看 %LOCALAPPDATA%\\WeldPointChecker\\logs\\error.log。");
@@ -514,6 +552,186 @@ public partial class MainWindow : Window
             _isBusy = false;
             RefreshRecentButton();
         }
+    }
+
+    private void EditWorkflow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var editor = new WorkflowEditorWindow(_workflowDefinition) { Owner = this };
+        if (editor.ShowDialog() != true || editor.Result is null) return;
+        try
+        {
+            _workflowStore.Save(editor.Result);
+            _workflowDefinition = editor.Result;
+            RenderWorkflowPanel();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "工作流程配置未能保存：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private static SolidColorBrush WorkflowBrush(string hex) =>
+        (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+
+    private void RenderWorkflowPanel()
+    {
+        if (WorkflowStepsPanel is null) return;
+        WorkflowSnapshot snapshot = _workflow.Snapshot(_workflowDefinition);
+        (string phaseLabel, string phaseBg, string phaseInk, string phaseDot) = snapshot.Phase switch
+        {
+            WorkflowPhase.Running => ("运行中", "#FFF0CD", "#80580A", "#DDA02C"),
+            WorkflowPhase.Completed => ("已完成", "#DDF1E7", "#146A52", "#1B9871"),
+            WorkflowPhase.Failed => ("失败", "#FBE4DA", "#A4492B", "#C05A39"),
+            _ => ("待命", "#EFF3EE", "#47666A", "#8A9B9A")
+        };
+        WorkflowPhaseText.Text = phaseLabel;
+        WorkflowPhaseText.Foreground = WorkflowBrush(phaseInk);
+        WorkflowPhaseBadge.Background = WorkflowBrush(phaseBg);
+        WorkflowPhaseDot.Fill = WorkflowBrush(phaseDot);
+        WorkflowProgressText.Text = snapshot.Phase == WorkflowPhase.Failed
+            ? $"{snapshot.CompletedVisibleStepCount} / {snapshot.VisibleStepCount} · 中断"
+            : $"{snapshot.CompletedVisibleStepCount} / {snapshot.VisibleStepCount}";
+
+        string detail = snapshot.Detail.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (detail.Length > 190) detail = detail[..190] + "…";
+        WorkflowDetailText.Text = detail;
+        WorkflowDetailText.ToolTip = snapshot.Detail;
+
+        var labels = _workflowDefinition.Steps.ToDictionary(s => s.Id, s => s.Label, StringComparer.Ordinal);
+        var history = snapshot.History
+            .Select(id => id == "error" ? "失败" : labels.GetValueOrDefault(id, id))
+            .ToList();
+        if (history.Count == 0)
+        {
+            WorkflowHistoryText.Text = "状态轨迹：待命";
+        }
+        else
+        {
+            if (history.Count > 7) history = history.GetRange(history.Count - 6, 6);
+            WorkflowHistoryText.Text = "状态轨迹：" + string.Join(" → ", history);
+        }
+
+        WorkflowStepsPanel.Children.Clear();
+        List<WorkflowStepView> visible = snapshot.Steps.Where(s => s.Visible).ToList();
+        if (visible.Count == 0)
+        {
+            WorkflowStepsPanel.Children.Add(new TextBlock
+            {
+                Text = "所有步骤均被隐藏。点击「编辑流程」可恢复显示。",
+                Foreground = WorkflowBrush("#7A9091"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4, 8, 4, 8)
+            });
+            return;
+        }
+        for (int i = 0; i < visible.Count; i++)
+            WorkflowStepsPanel.Children.Add(CreateWorkflowStepRow(visible[i], i == visible.Count - 1));
+    }
+
+    private static Border CreateWorkflowStepRow(WorkflowStepView step, bool isLast)
+    {
+        (string circleBg, string circleBorder, string glyphInk, string glyph, string stateLabel,
+            string labelInk, string descriptionInk) = step.State switch
+        {
+            WorkflowStepState.Active => ("#F2B544", "#D99A21", "#14343B", step.Ordinal.ToString("00"),
+                "进行中", "#15343B", "#766333"),
+            WorkflowStepState.Done => ("#DDF1E7", "#9FD4BB", "#12805F", "✓",
+                "完成", "#274E53", "#7B9290"),
+            WorkflowStepState.Failed => ("#FBE4DA", "#E4B29E", "#B85937", "!",
+                "失败", "#9C3D1D", "#9E6B57"),
+            _ => ("#F2F5F1", "#D8E1DB", "#8CA09D", step.Ordinal.ToString("00"),
+                "待处理", "#74898A", "#96A7A4")
+        };
+        bool active = step.State == WorkflowStepState.Active;
+        var row = new Border
+        {
+            Background = active ? WorkflowBrush("#FFF5DB") : Brushes.Transparent,
+            CornerRadius = new CornerRadius(13),
+            Padding = new Thickness(8, 6, 8, 6),
+            Margin = new Thickness(0, 0, 0, 1),
+            ToolTip = step.Description
+        };
+        var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var marker = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
+        if (!isLast)
+        {
+            marker.Children.Add(new Border
+            {
+                Width = 2,
+                Background = WorkflowBrush(step.State == WorkflowStepState.Done ? "#A8D9C2" : "#DFE7E1"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0, 30, 0, -7)
+            });
+        }
+        var circle = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(15),
+            Background = WorkflowBrush(circleBg),
+            BorderBrush = WorkflowBrush(circleBorder),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        var glyphBlock = new TextBlock
+        {
+            Text = glyph,
+            FontSize = glyph.Length == 1 ? 14 : 10.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = WorkflowBrush(glyphInk),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (glyph == "✓") glyphBlock.FontFamily = new FontFamily("Segoe UI Symbol");
+        circle.Child = glyphBlock;
+        marker.Children.Add(circle);
+        layout.Children.Add(marker);
+
+        var textPanel = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var heading = new DockPanel { LastChildFill = true };
+        var stateText = new TextBlock
+        {
+            Text = stateLabel,
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = WorkflowBrush(glyphInk),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        DockPanel.SetDock(stateText, Dock.Right);
+        heading.Children.Add(stateText);
+        heading.Children.Add(new TextBlock
+        {
+            Text = step.Label,
+            FontSize = 13.2,
+            FontWeight = step.State is WorkflowStepState.Active or WorkflowStepState.Failed
+                ? FontWeights.Bold
+                : FontWeights.SemiBold,
+            Foreground = WorkflowBrush(labelInk),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        textPanel.Children.Add(heading);
+        textPanel.Children.Add(new TextBlock
+        {
+            Text = step.Description,
+            FontSize = 10.8,
+            Foreground = WorkflowBrush(descriptionInk),
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 16,
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        Grid.SetColumn(textPanel, 1);
+        layout.Children.Add(textPanel);
+        row.Child = layout;
+        return row;
     }
 
     private void UpdateOutputBar()
@@ -533,6 +751,7 @@ public partial class MainWindow : Window
         ResultImportFolderButton.IsEnabled = !_isBusy;
         ErrorChooseFolderButton.IsEnabled = !_isBusy;
         ErrorBackButton.IsEnabled = !_isBusy;
+        WorkflowEditButton.IsEnabled = !_isBusy;
     }
 
     private void RecentButton_Click(object sender, RoutedEventArgs e)

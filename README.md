@@ -4,7 +4,7 @@ Windows 桌面端（C# / WPF）安川机器人焊点数量核对工具。把机�
 
 > 桌面原生应用，不使用 WebUI；生成 Excel 不需要安装 Office；发布版是自包含单文件 exe，不需要预装 .NET 运行时。
 
-![可视化台账（演示数据）](docs/screenshots/ledger_multiround.png)
+![1080P 布局：左侧工作流状态机，右侧三轮台账（演示数据）](docs/screenshots/workflow_completed.png)
 
 ## 获取与运行
 
@@ -25,6 +25,9 @@ Windows 桌面端（C# / WPF）安川机器人焊点数量核对工具。把机�
 - **鼠标拖放**：对整棵 WPF 可视树启用 `AllowDrop`，在 Window 根节点用 `handledEventsToo: true` 注册拖放事件，并有 Win32 `WM_DROPFILES` 独立兜底（即使某个内部控件吞掉 WPF 事件，也会收到资源管理器释放）。
 - **容错**：缺失子程序、同名歧义、循环调用、无有效焊点程序会提示并跳过；不会把缺失分支伪造成 100 或 0。
 - **核对明细**：每次同时写出 `核对明细_*.json`，含工作簿 SHA-256、配置映射、每个配置的焊点数、包含的焊接程序、示例调用链、逐条提示。
+- **工作流状态机（v1.3.0）**：左侧固定“工作流程 · 状态机”面板按实际执行依次点亮 `接收工程 → 分析调用链 → 生成核对表 → 保存台账 → 核对完成`；当前步骤黄色“进行中”，已完成打勾，失败时在所在步骤标红并显示错误，底部保留状态轨迹。打开已有台账为“待命”，选择项目/工位不会改变状态。
+- **可手动调整流程显示（v1.3.0）**：点“编辑流程”可修改每步名称、说明，用 ↑ ↓ 调整显示顺序，勾选显示/隐藏，可“恢复默认流程”。定义保存到 `%LOCALAPPDATA%\WeldPointChecker\workflow.json`（也可手动编辑该 JSON）。修改只影响前端显示，不改变实际核对步骤。损坏/缺项的定义会自动补齐内置步骤。
+- **1080P 桌面布局（v1.3.0）**：默认 1720×980、最小 1280×760；左侧 318px 状态机侧栏 + 右侧自适应台账/拖放主区，数据表和文本不会随 1920 宽屏被无限拉长。
 
 ### 界面
 
@@ -32,7 +35,11 @@ Windows 桌面端（C# / WPF）安川机器人焊点数量核对工具。把机�
 | --- | --- |
 | ![空闲界面](docs/screenshots/idle.png) | ![拖入悬停](docs/screenshots/dragging.png) |
 
-错误提示页会在输入无效时给出原因，并可继续重新选择工程。
+错误提示页会在输入无效时给出原因，并可继续重新选择工程；左侧状态机同时标红失败步骤。
+
+![完成态：5 步已全部打勾，右侧三轮台账（演示数据）](docs/screenshots/workflow_completed.png)
+
+![编辑工作流程：名称、说明、显示顺序和显示/隐藏均可手动调整](docs/screenshots/workflow_editor.png)
 
 ## 核对规则
 
@@ -69,18 +76,20 @@ Windows 可能对从网络下载的未签名应用显示“Windows 已保护你�
 
 ## 验证
 
-仓库内的自动测试（[src/WeldPointChecker.Tests](src/WeldPointChecker.Tests)）共 7 项，全部通过：
+仓库内的自动测试（[src/WeldPointChecker.Tests](src/WeldPointChecker.Tests)）共 8 项，全部通过：
 
 1. 自然排序；JBI 解析（GBK、嵌套 SWITCH、COMM/注释）；工位/机器人命名分组。
 2. 上游公开夹具 16 个配置分支的焊点数（11 / 8 / 8 / 7）。
 3. 工位命名、真实 `I003` Config、外层 `I002` 忽略、同 CASE 包装程序归并。
 4. 三机器人演示工程连续三次核对：只列实际配置、同日追加时间列、单程序变更只影响对应配置的新列、旧列保持。
 5. ZIP 输入与中文错误提示。
+6. 工作流状态机：CheckService 阶段事件顺序、完成/失败定位、定义改名/隐藏/换序保存与损坏文件补齐。
 
 另外做过离线 WPF 界面验证：
 
 - 从已保存的三轮演示台账状态重新打开（不提供工程、不重新扫描）→ 自动显示 `FE020` 的 32 行 × 6 列（3 固定列 + 3 个日期列）；切换项目/工作表正常。
-- 同一窗口连续三次导入：两次 WPF 路由拖放 + 一次 `WM_DROPFILES`，全部成功并刷新台账列 4 → 5 → 6；发布版 exe 真实进程连续两次导入也成功。
+- 同一窗口连续三次导入：两次 WPF 路由拖放 + 一次 `WM_DROPFILES`，全部成功并刷新台账列 4 → 5 → 6；每次完成后状态机 `已完成 5/5`，状态轨迹含全部 5 步；新一次导入从 `待命 0/5` 开始、不继承旧完成态；失败输入时 `失败 0/5 · 中断` 并标红 `接收工程`。
+- 在 Width=1920 Height=1080 的离屏 WPF 窗口验证布局（渲染工作区 1904×1041）：左侧状态机可见、右侧台账/拖放区自适应，三轮演示表 32 行 × 6 列；工作流编辑器 5 行可编辑，程序化点击下移后步骤顺序实际变化。
 - Windows 证书库无可用代码签名证书，未做正式 Authenticode 签名。
 
 > 本公开仓库仅包含原始上游夹具及由其派生的演示数据（`samples/演示工程`），**不包含任何真实客户/产线的 JBI 工程、真实焊点结果或本机台账**。演示截图中的项目名、工位和计数均为演示数据。
@@ -89,7 +98,9 @@ Windows 可能对从网络下载的未签名应用显示“Windows 已保护你�
 
 ```text
 src/WeldPointChecker.Core/     JBI 解析、调用链、配置归并、台账持久化、XLSX 读写
+src/WeldPointChecker.Core/Workflow/  工作流状态机、默认步骤、workflow.json 配置存储
 src/WeldPointChecker.App/      WPF 桌面界面（无 WebView / WebUI）
+src/WeldPointChecker.App/WorkflowEditorWindow.xaml  手动编辑状态机显示的前端窗口
 src/WeldPointChecker.Tests/    自动测试执行器
 tools/UiSnapshots/             WPF 离屏界面/拖放回归验证工具
 tools/make_icon.py             图标生成脚本
@@ -117,6 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - 仅统计 `SVSPOTMOV`；其他品牌或其它焊接指令不在范围内。
 - 车型/配置寄存器按 `I001`/`I003` 识别；其它寄存器约定需要按实际 JBI 调整。
 - 台账以本机 `%LOCALAPPDATA%\WeldPointChecker\state.json` 保存，按工位/机器人结构识别产线；整体改动工位名会被视为新产线。
+- 工作流状态机的步骤名称、说明、顺序和显示/隐藏由 `%LOCALAPPDATA%\WeldPointChecker\workflow.json` 控制，只改变界面显示，不改变静态调用链核对规则或核对的真实阶段顺序。
 - 第三方组件：SharpCompress 0.42.0（MIT）、ZstdSharp.Port 0.8.6（MIT），详见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
 
 ## 来源

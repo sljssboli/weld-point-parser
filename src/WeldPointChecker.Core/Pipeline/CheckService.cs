@@ -7,6 +7,7 @@ using WeldPointChecker.Core.Analysis;
 using WeldPointChecker.Core.Excel;
 using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Text;
+using WeldPointChecker.Core.Workflow;
 
 namespace WeldPointChecker.Core.Pipeline;
 
@@ -35,7 +36,8 @@ public sealed class CheckService
         string inputPath,
         CheckOptions? options = null,
         IProgress<string>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<string>? stageProgress = null)
     {
         options ??= new CheckOptions();
         DateTimeOffset now = _clock();
@@ -46,6 +48,7 @@ public sealed class CheckService
             options.OutputDirectory ?? state.OutputDirectory ?? DefaultOutputDirectory);
         Directory.CreateDirectory(outputDirectory);
 
+        stageProgress?.Report(WorkflowStepIds.Receive);
         progress?.Report("正在读取机器人工程 …");
         using ResolvedInput resolved = InputResolver.Prepare(inputPath, progress);
         string lineName = !string.IsNullOrWhiteSpace(options.LineName)
@@ -54,6 +57,7 @@ public sealed class CheckService
                 ? AppInfo.DefaultLineName
                 : resolved.SuggestedLineName;
         var analyzer = new ProjectAnalyzer();
+        stageProgress?.Report(WorkflowStepIds.Trace);
         ProjectAnalysis analysis = analyzer.Analyze(resolved.RootPath, progress, cancellationToken);
         if (!analysis.AllRows.Any())
         {
@@ -62,6 +66,7 @@ public sealed class CheckService
                 "请确认拖入的是完整的安川机器人工程，且 MAIN.JBI 中的焊点程序调用未被 COMM 注释。");
         }
 
+        stageProgress?.Report(WorkflowStepIds.Compose);
         cancellationToken.ThrowIfCancellationRequested();
         ProjectLedger project = ProfileMapper.FindOrCreate(state, analysis, lineName, now);
         var allRuns = new List<RunLedger>(project.Runs);
@@ -131,6 +136,7 @@ public sealed class CheckService
         project.Runs.Add(newRun);
         state.OutputDirectory = outputDirectory;
         state.LastWorkbookPath = workbookPath;
+        stageProgress?.Report(WorkflowStepIds.Save);
         try
         {
             store.Save(state);

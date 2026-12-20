@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WeldPointChecker.App;
+using WeldPointChecker.Core.Workflow;
 
 namespace UiSnapshots;
 
@@ -21,6 +22,8 @@ internal static class Program
     {
         if (args.Length >= 3 && args[0] == "--existing")
             return RunExistingLedger(args[1], args[2]);
+        if (args.Length >= 2 && args[0] == "--editor")
+            return RunWorkflowEditorSnapshot(args[1]);
         if (args.Length < 4)
         {
             Console.Error.WriteLine("usage: UiSnapshots <inputProject> <outputDir> <statePath> <snapshotDir> [runs]");
@@ -47,11 +50,12 @@ internal static class Program
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -20000,
             Top = -20000,
-            Width = 1160,
-            Height = 850
+            Width = 1920,
+            Height = 1080
         };
         window.Show();
         Pump(250);
+        AssertWorkflow(window, "待命", "0 / 5");
         SaveSnapshot(window, Path.Combine(snapshotDir, "idle.png"));
 
         // 1) Exercise the real WPF DragOver -> Drop routed-event chain. DragEventArgs has an
@@ -74,6 +78,7 @@ internal static class Program
         WaitForBusyCycle(window, 180000);
         var panels = (FrameworkElement)window.FindName("ResultPanel");
         if (panels.Visibility != Visibility.Visible) throw new InvalidOperationException("WPF Drop did not produce the result panel");
+        AssertWorkflow(window, "已完成", "5 / 5");
         SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
 
         // 2) Raise a second full WPF DragOver -> Drop while the ResultPanel is visible. This is
@@ -96,6 +101,7 @@ internal static class Program
             WaitForBusyCycle(window, 180000);
             if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
                 throw new InvalidOperationException("second WPF Drop on ResultPanel did not produce the result panel");
+            AssertWorkflow(window, "已完成", "5 / 5");
             SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
         }
 
@@ -111,6 +117,7 @@ internal static class Program
             WaitForBusyCycle(window, 180000);
             if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
                 throw new InvalidOperationException("WM_DROPFILES fallback did not produce the result panel");
+            AssertWorkflow(window, "已完成", "5 / 5");
             SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
         }
 
@@ -139,6 +146,7 @@ internal static class Program
         while (!errorTask.IsCompleted) Pump(30);
         errorTask.GetAwaiter().GetResult();
         Pump(150);
+        AssertWorkflow(window, "失败", "0 / 5 · 中断");
         SaveSnapshot(window, Path.Combine(snapshotDir, "error.png"));
         try { File.Delete(dummyXlsx); } catch { }
 
@@ -164,8 +172,8 @@ internal static class Program
             WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -20000,
             Top = -20000,
-            Width = 1180,
-            Height = 900
+            Width = 1920,
+            Height = 1080
         };
         window.Show();
         Pump(500);
@@ -173,6 +181,7 @@ internal static class Program
         var result = (FrameworkElement)window.FindName("ResultPanel");
         if (result.Visibility != Visibility.Visible)
             throw new InvalidOperationException("saved ledger was not shown automatically after reopening");
+        AssertWorkflow(window, "待命", "0 / 5");
         SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_reopened.png"));
         var projectTabs = (Panel)window.FindName("ProjectTabsPanel");
         var stationTabs = (Panel)window.FindName("StationTabsPanel");
@@ -203,6 +212,65 @@ internal static class Program
         return 0;
     }
 
+    private static int RunWorkflowEditorSnapshot(string snapshotDirArg)
+    {
+        string snapshotDir = Path.GetFullPath(snapshotDirArg);
+        Directory.CreateDirectory(snapshotDir);
+        var app = new App();
+        app.InitializeComponent();
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        var window = new WorkflowEditorWindow(WorkflowDefinition.CreateDefault())
+        {
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -20000,
+            Top = -20000
+        };
+        window.Show();
+        Pump(250);
+        var editorRoot = (FrameworkElement)window.Content;
+        var editorFooter = (FrameworkElement)window.FindName("EditorFooter");
+        var editorSave = (Button)window.FindName("SaveButton");
+        Console.WriteLine($"workflow editor window={window.ActualWidth:F0}x{window.ActualHeight:F0} content={editorRoot.ActualWidth:F0}x{editorRoot.ActualHeight:F0} desired={editorRoot.DesiredSize.Width:F0}x{editorRoot.DesiredSize.Height:F0}");
+        Console.WriteLine($"editor footer={editorFooter.ActualWidth:F0}x{editorFooter.ActualHeight:F0} save={editorSave.ActualWidth:F0}x{editorSave.ActualHeight:F0} saveX={editorSave.TranslatePoint(new Point(0,0), editorRoot).X:F0}");
+        var rows = (StackPanel)window.FindName("RowsPanel");
+        Console.WriteLine($"workflow editor rows={rows.Children.Count}");
+        if (rows.Children.Count != 5) throw new InvalidOperationException("workflow editor did not render 5 editable rows");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "workflow_editor.png"));
+
+        MethodInfo move = typeof(WorkflowEditorWindow).GetMethod("MoveRow",
+            BindingFlags.Instance | BindingFlags.NonPublic) ?? throw new MissingMethodException("MoveRow");
+        move.Invoke(window, [0, 1]);
+        Pump(100);
+        var items = (System.Collections.IEnumerable)(typeof(WorkflowEditorWindow)
+            .GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!);
+        var labels = items.Cast<object>()
+            .Select(item => (string)item.GetType().GetProperty("Label")!.GetValue(item)!)
+            .ToList();
+        Console.WriteLine("workflow editor after move: " + string.Join(" | ", labels));
+        if (labels[0] != "分析调用链" || labels[1] != "接收工程")
+            throw new InvalidOperationException("workflow editor move-row did not reorder the definition");
+        window.Close();
+        Dispatcher.CurrentDispatcher.InvokeShutdown();
+        return 0;
+    }
+
+    private static void AssertWorkflow(Window window, string expectedPhase, string expectedProgress)
+    {
+        var phase = (TextBlock)window.FindName("WorkflowPhaseText");
+        var progress = (TextBlock)window.FindName("WorkflowProgressText");
+        var detail = (TextBlock)window.FindName("WorkflowDetailText");
+        var history = (TextBlock)window.FindName("WorkflowHistoryText");
+        var steps = (StackPanel)window.FindName("WorkflowStepsPanel");
+        Console.WriteLine($"workflow: phase={phase.Text} progress={progress.Text} steps={steps.Children.Count} history={history.Text}");
+        if (phase.Text != expectedPhase) throw new InvalidOperationException($"workflow phase {phase.Text} != {expectedPhase}");
+        if (progress.Text != expectedProgress) throw new InvalidOperationException($"workflow progress {progress.Text} != {expectedProgress}");
+        if (steps.Children.Count != 5) throw new InvalidOperationException("workflow state machine did not render 5 steps");
+        if (string.IsNullOrWhiteSpace(detail.Text)) throw new InvalidOperationException("workflow detail is empty");
+        if (expectedPhase == "已完成" && !history.Text.Contains("核对完成", StringComparison.Ordinal))
+            throw new InvalidOperationException("completed workflow history did not include final state");
+    }
+
     private static DragEventArgs CreateDragEventArgs(IDataObject data, Window window)
     {
         ConstructorInfo constructor = typeof(DragEventArgs)
@@ -221,10 +289,10 @@ internal static class Program
         bool sawBusy = false;
         while (clock.ElapsedMilliseconds < timeoutMs)
         {
-            Pump(40);
             bool busy = (bool)busyField.GetValue(window)!;
             if (busy) sawBusy = true;
             if (sawBusy && !busy) { Pump(160); return; }
+            Pump(30);
         }
         throw new TimeoutException("window did not finish the drop-triggered check in time");
     }

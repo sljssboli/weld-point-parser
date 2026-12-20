@@ -24,7 +24,21 @@ function Invoke-Dotnet {
 
 if (-not $SkipTests) {
     Write-Host '[1/4] Running automated tests...'
-    Invoke-Dotnet -Arguments @('run', '--project', 'src\WeldPointChecker.Tests\WeldPointChecker.Tests.csproj', '-c', 'Release', '-v', 'minimal')
+    # Some managed Windows profiles deny child processes creating extraction folders
+    # directly under %TEMP%. Keep the test process's temp folder inside the workspace.
+    $testTemp = Join-Path $root '.test-tmp\temp'
+    New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
+    $previousTemp = $env:TEMP
+    $previousTmp = $env:TMP
+    try {
+        $env:TEMP = $testTemp
+        $env:TMP = $testTemp
+        Invoke-Dotnet -Arguments @('run', '--project', 'src\WeldPointChecker.Tests\WeldPointChecker.Tests.csproj', '-c', 'Release', '-v', 'minimal')
+    }
+    finally {
+        $env:TEMP = $previousTemp
+        $env:TMP = $previousTmp
+    }
 }
 else {
     Write-Host '[1/4] Tests skipped (-SkipTests).'
@@ -46,7 +60,7 @@ Invoke-Dotnet -Arguments @(
 $exe = Join-Path $publishDir 'WeldPointChecker.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Publish did not produce WeldPointChecker.exe' }
 
-$version = '1.2.1'
+$version = '1.3.0'
 Write-Host '[3/4] Updating release executables...'
 $releaseDir = Join-Path $root 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null

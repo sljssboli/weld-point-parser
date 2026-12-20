@@ -1,0 +1,129 @@
+namespace WeldPointChecker.Core.Workflow;
+
+/// <summary>
+/// The live, finite-state workflow for one check run:
+/// Idle → (Running: receive → trace → compose → save) → Completed | Failed.
+/// A failed state records the step that was active so the front end can mark it red.
+/// </summary>
+public sealed class WorkflowStateMachine
+{
+    private readonly HashSet<string> _done = new(StringComparer.Ordinal);
+    private readonly List<string> _history = [];
+
+    public WorkflowPhase Phase { get; private set; } = WorkflowPhase.Idle;
+    public string? CurrentId { get; private set; }
+    public string? FailedId { get; private set; }
+    public string Detail { get; private set; } = "等待导入工程";
+    public IReadOnlyList<string> History => _history;
+
+    public void ResetToIdle(string detail = "等待导入工程")
+    {
+        Phase = WorkflowPhase.Idle;
+        CurrentId = null;
+        FailedId = null;
+        Detail = detail;
+        _done.Clear();
+        _history.Clear();
+    }
+
+    public void Begin(string displayName)
+    {
+        _done.Clear();
+        _history.Clear();
+        CurrentId = null;
+        FailedId = null;
+        Phase = WorkflowPhase.Running;
+        Detail = $"已接收「{displayName}」，正在准备输入";
+        Enter(WorkflowStepIds.Receive, Detail);
+    }
+
+    /// <summary>Activate a built-in state. Previous active states become Done.</summary>
+    public void Enter(string id, string? detail = null)
+    {
+        if (!WorkflowStepIds.All.Contains(id, StringComparer.Ordinal)) return;
+        if (Phase is WorkflowPhase.Idle or WorkflowPhase.Completed or WorkflowPhase.Failed)
+        {
+            Phase = WorkflowPhase.Running;
+            _done.Clear();
+            _history.Clear();
+            FailedId = null;
+        }
+        if (CurrentId is not null && !string.Equals(CurrentId, id, StringComparison.Ordinal))
+            _done.Add(CurrentId);
+        CurrentId = id;
+        Detail = string.IsNullOrWhiteSpace(detail) ? WorkflowDefaults.RuntimeDetailOf(id) : detail;
+        if (id == WorkflowStepIds.Done)
+        {
+            _done.Add(WorkflowStepIds.Done);
+            Phase = WorkflowPhase.Completed;
+        }
+        AppendHistory(id);
+    }
+
+    public void Complete(string? detail = null)
+    {
+        if (CurrentId is not null) _done.Add(CurrentId);
+        _done.Add(WorkflowStepIds.Done);
+        CurrentId = WorkflowStepIds.Done;
+        Phase = WorkflowPhase.Completed;
+        FailedId = null;
+        Detail = string.IsNullOrWhiteSpace(detail)
+            ? WorkflowDefaults.RuntimeDetailOf(WorkflowStepIds.Done)
+            : detail;
+        AppendHistory(WorkflowStepIds.Done);
+    }
+
+    public void Fail(string message)
+    {
+        Phase = WorkflowPhase.Failed;
+        FailedId = CurrentId;
+        Detail = string.IsNullOrWhiteSpace(message) ? "核对失败" : message.Trim();
+        if (_history.Count == 0 || !string.Equals(_history[^1], "error", StringComparison.Ordinal))
+            _history.Add("error");
+    }
+
+    public WorkflowSnapshot Snapshot(WorkflowDefinition definition)
+    {
+        var steps = new List<WorkflowStepView>(definition.Steps.Count);
+        int ordinal = 0;
+        foreach (WorkflowStepDefinition step in definition.Steps)
+        {
+            ordinal++;
+            WorkflowStepState state = ResolveState(step.Id);
+            steps.Add(new WorkflowStepView
+            {
+                Id = step.Id,
+                Label = step.Label,
+                Description = step.Description,
+                Visible = step.Visible,
+                Ordinal = ordinal,
+                State = state
+            });
+        }
+        return new WorkflowSnapshot
+        {
+            Phase = Phase,
+            Steps = steps,
+            CurrentId = CurrentId ?? "",
+            Detail = Detail,
+            History = _history.ToArray()
+        };
+    }
+
+    private WorkflowStepState ResolveState(string id)
+    {
+        if (Phase == WorkflowPhase.Failed && string.Equals(id, FailedId, StringComparison.Ordinal))
+            return WorkflowStepState.Failed;
+        if (Phase == WorkflowPhase.Completed) return WorkflowStepState.Done;
+        if (_done.Contains(id)) return WorkflowStepState.Done;
+        if (Phase == WorkflowPhase.Running && string.Equals(id, CurrentId, StringComparison.Ordinal))
+            return WorkflowStepState.Active;
+        return WorkflowStepState.Pending;
+    }
+
+    private void AppendHistory(string id)
+    {
+        if (_history.Count > 0 && string.Equals(_history[^1], id, StringComparison.Ordinal)) return;
+        _history.Add(id);
+    }
+}

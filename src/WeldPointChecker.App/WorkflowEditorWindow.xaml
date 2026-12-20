@@ -1,0 +1,62 @@
+<Window x:Class="WeldPointChecker.App.WorkflowEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="编辑工作流程 · 状态机显示"
+        Width="940" Height="760" MinWidth="860" MinHeight="680"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#F5F2EA" FontFamily="{StaticResource UiFont}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Grid Margin="28,24,28,22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="WORKFLOW STATE MACHINE" FontSize="10" FontWeight="SemiBold"
+                       Foreground="#8A9D9B"/>
+            <TextBlock Text="编辑工作流程" FontSize="24" FontWeight="Bold"
+                       Foreground="{StaticResource InkBrush}" Margin="0,3,0,0"/>
+            <TextBlock Text="手动调整前端状态机的步骤名称、说明、显示顺序和显示/隐藏。只影响界面显示，不改变实际核对顺序。"
+                       FontSize="12.5" Foreground="{StaticResource MutedBrush}"
+                       TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="16,18,24,7">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="32"/>
+                <ColumnDefinition Width="185"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="58"/>
+                <ColumnDefinition Width="72"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="1" Text="步骤名称" FontSize="11" Foreground="#7C9190"/>
+            <TextBlock Grid.Column="2" Text="说明（显示在名称下方）" FontSize="11" Foreground="#7C9190"/>
+            <TextBlock Grid.Column="3" Text="显示" FontSize="11" Foreground="#7C9190"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Grid.Column="4" Text="顺序" FontSize="11" Foreground="#7C9190"
+                       HorizontalAlignment="Center"/>
+        </Grid>
+
+        <Border Grid.Row="2" Background="#FFFFFC" BorderBrush="#DEE5DF" BorderThickness="1"
+                CornerRadius="18" Padding="10" MaxHeight="360" VerticalAlignment="Top">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="RowsPanel"/>
+            </ScrollViewer>
+        </Border>
+
+        <Grid x:Name="EditorFooter" Grid.Row="3" Margin="0,16,0,0">
+            <Button x:Name="RestoreDefaultsButton" Style="{StaticResource GhostButton}"
+                    Content="恢复默认流程" Click="RestoreDefaults_Click"
+                    HorizontalAlignment="Left" Padding="12,9"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Style="{StaticResource SecondaryButton}" Content="取消"
+                        Click="Cancel_Click" Padding="22,10" Margin="0,0,9,0" IsCancel="True"/>
+                <Button x:Name="SaveButton" Style="{StaticResource AccentButton}" Content="保存流程"
+                        Click="Save_Click" Padding="24,10" IsDefault="True"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

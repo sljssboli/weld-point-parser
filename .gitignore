@@ -10,3 +10,5 @@ build/
 packages-feed/
 release/old/
 release/
+.test-tmp/
+last-test.txt

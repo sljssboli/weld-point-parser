@@ -6,7 +6,7 @@
         mc:Ignorable="d"
         Title="焊点清点台 · WeldPointChecker"
         Icon="pack://application:,,,/WeldPointChecker;component/Assets/app.ico"
-        Width="1180" Height="900" MinWidth="1040" MinHeight="800"
+        Width="1720" Height="980" MinWidth="1280" MinHeight="760"
         WindowStartupLocation="CenterScreen"
         Background="#F5F2EA"
         FontFamily="{StaticResource UiFont}"
@@ -122,17 +122,84 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Main content: idle / busy / result / error -->
-            <Grid Grid.Row="1" Margin="44,16,44,14">
+            <!-- Main content: workflow state machine + page content -->
+            <Grid Grid.Row="1" Margin="32,16,32,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="318"/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#FFFFFC" CornerRadius="22"
+                        BorderBrush="#DCE4DE" BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
+                                          Color="#193A40" Opacity="0.08"/>
+                    </Border.Effect>
+                    <Grid Margin="18,17,18,16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0">
+                            <StackPanel>
+                                <TextBlock Text="WORKFLOW STATE" FontSize="9.5" FontWeight="SemiBold"
+                                           Foreground="#899D9B"/>
+                                <TextBlock Text="工作流程 · 状态机" FontSize="18" FontWeight="Bold"
+                                           Foreground="{StaticResource InkBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button x:Name="WorkflowEditButton" Style="{StaticResource GhostButton}"
+                                    Content="编辑流程" Click="EditWorkflow_Click"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Padding="9,6" FontSize="11.5"
+                                    ToolTip="手动调整状态机步骤的名称、说明、顺序和显示/隐藏"/>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="0,13,0,11">
+                            <Border x:Name="WorkflowPhaseBadge" HorizontalAlignment="Left"
+                                    Background="#EFF3EE" CornerRadius="11" Padding="10,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="WorkflowPhaseDot" Width="7" Height="7"
+                                             Fill="#8A9B9A" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="WorkflowPhaseText" Text="待命" FontSize="11.5"
+                                               FontWeight="SemiBold" Foreground="#47666A"
+                                               Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="WorkflowProgressText" Text="0 / 5" FontSize="11"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Margin="0,0,-4,0">
+                            <StackPanel x:Name="WorkflowStepsPanel" Margin="0,0,4,0"/>
+                        </ScrollViewer>
+
+                        <Border Grid.Row="3" BorderBrush="#E4EADF" BorderThickness="0,1,0,0"
+                                Padding="0,10,0,0" Margin="0,8,0,0">
+                            <StackPanel>
+                                <TextBlock Text="当前状态" FontSize="10.5" Foreground="#899D9B"/>
+                                <TextBlock x:Name="WorkflowDetailText" Text="等待导入工程"
+                                           FontSize="12" Foreground="#35565A" TextWrapping="Wrap"
+                                           LineHeight="19" Margin="0,3,0,0" MaxHeight="58"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="WorkflowHistoryText" Text="状态轨迹：待命"
+                                           FontSize="10.5" Foreground="#879A9C" TextWrapping="Wrap"
+                                           LineHeight="16" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Column="2">
 
                 <!-- Idle -->
                 <Grid x:Name="IdlePanel">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Border x:Name="DropCard" Grid.Row="0" CornerRadius="28" Background="#FFFFFC"
+                    <Border x:Name="DropCard" CornerRadius="28" Background="#FFFFFC"
                             BorderBrush="#DCE4DE" BorderThickness="1">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="34" ShadowDepth="12" Direction="270"
@@ -196,65 +263,6 @@
                         </Grid>
                     </Border>
 
-                    <UniformGrid Grid.Row="1" Columns="3" Margin="0,16,0,0">
-                        <Border Style="{StaticResource StepCard}" Margin="0,0,7,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="38" Height="38" CornerRadius="12" Background="#FFF0CD"
-                                        VerticalAlignment="Top">
-                                    <TextBlock Text="01" FontSize="12" FontWeight="Bold" Foreground="#9A680B"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                    <TextBlock Text="一键拖入" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource InkBrush}"/>
-                                    <TextBlock Text="整个机器人备份文件夹，或压缩包" FontSize="12"
-                                               Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <Border Style="{StaticResource StepCard}" Margin="4,0,4,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="38" Height="38" CornerRadius="12" Background="#DDEFEA"
-                                        VerticalAlignment="Top">
-                                    <TextBlock Text="02" FontSize="12" FontWeight="Bold" Foreground="#1C6A5A"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                    <TextBlock Text="自动核对" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource InkBrush}"/>
-                                    <TextBlock Text="沿 MAIN 追踪车型、配置与焊点程序" FontSize="12"
-                                               Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <Border Style="{StaticResource StepCard}" Margin="7,0,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="38" Height="38" CornerRadius="12" Background="#E6ECF3"
-                                        VerticalAlignment="Top">
-                                    <TextBlock Text="03" FontSize="12" FontWeight="Bold" Foreground="#355A73"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                    <TextBlock Text="留痕输出" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{StaticResource InkBrush}"/>
-                                    <TextBlock Text="按样表格式生成 Excel，每次追加核对列" FontSize="12"
-                                               Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </UniformGrid>
                 </Grid>
 
                 <!-- Busy -->
@@ -447,10 +455,11 @@
                                    Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
+                </Grid>
             </Grid>
 
             <!-- Output folder / recent actions bar -->
-            <Grid Grid.Row="2" Margin="44,0,44,22" MinHeight="50">
+            <Grid Grid.Row="2" Margin="32,0,32,18" MinHeight="46">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="31" Height="31" CornerRadius="9" Background="#E5EBE3">
                         <TextBlock Text="▸" FontFamily="Segoe UI Symbol" FontSize="16" Foreground="#55726F"

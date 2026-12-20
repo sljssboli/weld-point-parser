@@ -6,6 +6,7 @@ using WeldPointChecker.Core.Analysis;
 using WeldPointChecker.Core.Excel;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
+using WeldPointChecker.Core.Workflow;
 
 namespace WeldPointChecker.Tests;
 
@@ -30,7 +31,8 @@ internal static class Program
             ("上游样例：16 个配置分支与焊点数", TestUpstreamFixture),
             ("UB 真实命名规范：I003 Config、I002 路由忽略、车型归并", TestUbConventions),
             ("核对流程：样表格式、仅列实际配置、同日起追加列、变更留痕", TestPipelineHistory),
-            ("ZIP 输入与错误输入提示", TestZipAndInvalidInput)
+            ("ZIP 输入与错误输入提示", TestZipAndInvalidInput),
+            ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine)
         ];
 
         foreach ((string name, Action body) in tests)
@@ -334,6 +336,82 @@ internal static class Program
         AssertTrue(sheet.MergedRanges.Contains("B4:B6") && sheet.MergedRanges.Contains("B7:B8"), "model merges");
     }
 
+    private static void TestWorkflowStateMachine()
+    {
+        using var scope = new TempScope("workflow");
+        string workflowPath = Path.Combine(scope.Path, "workflow.json");
+        var store = new WorkflowStore(workflowPath);
+        WorkflowDefinition definition = store.Load();
+        AssertEqual(5, definition.Steps.Count, "default workflow step count");
+        AssertSequence(WorkflowStepIds.All, definition.Steps.Select(s => s.Id));
+
+        // Manual edits: rename, hide, reorder and persist.
+        definition.Steps.First(s => s.Id == WorkflowStepIds.Receive).Label = "导入项目";
+        definition.Steps.First(s => s.Id == WorkflowStepIds.Trace).Visible = false;
+        WorkflowStepDefinition traceStep = definition.Steps.First(s => s.Id == WorkflowStepIds.Trace);
+        definition.Steps.Remove(traceStep);
+        definition.Steps.Insert(0, traceStep);
+        store.Save(definition);
+        WorkflowDefinition reloaded = new WorkflowStore(workflowPath).Load();
+        AssertEqual(WorkflowStepIds.Trace, reloaded.Steps[0].Id, "reordered first step");
+        AssertEqual("导入项目", reloaded.Steps.First(s => s.Id == WorkflowStepIds.Receive).Label, "renamed label");
+        AssertTrue(!reloaded.Steps.First(s => s.Id == WorkflowStepIds.Trace).Visible, "hidden flag persists");
+
+        // Damaged/partial hand-edited JSON must still expose every built-in state.
+        File.WriteAllText(workflowPath,
+            "{\"schemaVersion\":1,\"steps\":[{\"id\":\"save\",\"label\":\"落账\",\"description\":\"\",\"visible\":true}]}");
+        WorkflowDefinition repaired = new WorkflowStore(workflowPath).Load();
+        AssertEqual(5, repaired.Steps.Count, "missing built-in steps restored");
+        AssertEqual(WorkflowStepIds.Save, repaired.Steps[0].Id, "kept custom start step");
+        AssertEqual("落账", repaired.Steps[0].Label, "kept custom label");
+        AssertTrue(repaired.Steps.Any(s => s.Id == WorkflowStepIds.Receive && s.Label == "接收工程"), "default appended");
+
+        // The real checker must emit the running states in the same order the UI animates.
+        string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
+        var stages = new List<string>();
+        CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 20, 9, 0, 0)).Run(
+            project,
+            new CheckOptions
+            {
+                OutputDirectory = Path.Combine(scope.Path, "out"),
+                StatePath = Path.Combine(scope.Path, "state.json")
+            },
+            stageProgress: new InlineProgress<string>(stages.Add));
+        AssertTrue(File.Exists(outcome.WorkbookPath), "workflow test workbook written");
+        AssertSequence(
+            [WorkflowStepIds.Receive, WorkflowStepIds.Trace, WorkflowStepIds.Compose, WorkflowStepIds.Save],
+            stages);
+
+        WorkflowDefinition defaults = WorkflowDefinition.CreateDefault();
+        var machine = new WorkflowStateMachine();
+        WorkflowSnapshot idle = machine.Snapshot(defaults);
+        AssertEqual(WorkflowPhase.Idle, idle.Phase, "initial phase");
+        AssertTrue(idle.Steps.All(s => s.State == WorkflowStepState.Pending), "initial states pending");
+        machine.Begin("演示工程");
+        WorkflowSnapshot receiving = machine.Snapshot(defaults);
+        AssertEqual(WorkflowStepState.Active, receiving.Steps.First(s => s.Id == WorkflowStepIds.Receive).State, "receive active");
+        AssertTrue(receiving.Steps.All(s => s.State != WorkflowStepState.Done), "new run does not inherit completed states");
+        machine.Enter(WorkflowStepIds.Trace);
+        machine.Enter(WorkflowStepIds.Compose);
+        machine.Enter(WorkflowStepIds.Save);
+        machine.Complete("完成");
+        WorkflowSnapshot completed = machine.Snapshot(defaults);
+        AssertEqual(WorkflowPhase.Completed, completed.Phase, "completed phase");
+        AssertTrue(completed.Steps.All(s => s.State == WorkflowStepState.Done), "all steps done");
+        AssertSequence(
+            [WorkflowStepIds.Receive, WorkflowStepIds.Trace, WorkflowStepIds.Compose, WorkflowStepIds.Save, WorkflowStepIds.Done],
+            completed.History);
+
+        machine.Begin("坏输入");
+        machine.Enter(WorkflowStepIds.Trace);
+        machine.Fail("boom");
+        WorkflowSnapshot failed = machine.Snapshot(repaired);
+        AssertEqual(WorkflowPhase.Failed, failed.Phase, "failed phase");
+        AssertEqual(WorkflowStepState.Done, failed.Steps.First(s => s.Id == WorkflowStepIds.Receive).State, "previous step done");
+        AssertEqual(WorkflowStepState.Failed, failed.Steps.First(s => s.Id == WorkflowStepIds.Trace).State, "current step failed");
+        AssertEqual("boom", failed.Detail, "failed detail");
+    }
+
     private static void TestZipAndInvalidInput()
     {
         using var scope = new TempScope("zip");
@@ -435,13 +513,20 @@ internal static class Program
         throw new Exception("expected exception " + typeof(T).Name + " was not thrown");
     }
 
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
+    }
+
     private sealed class TempScope : IDisposable
     {
         public string Path { get; }
 
         public TempScope(string label)
         {
-            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "WeldPointCheckerTests");
+            // Keep test sandboxes under the repository: some managed-device policies deny
+            // unmanaged child processes creating directories directly under %TEMP%.
+            string root = System.IO.Path.Combine(_repoRoot, ".test-tmp");
             Directory.CreateDirectory(root);
             Path = System.IO.Path.Combine(root, label + "-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path);
