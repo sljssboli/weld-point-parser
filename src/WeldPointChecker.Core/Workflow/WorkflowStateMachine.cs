@@ -2,13 +2,15 @@ namespace WeldPointChecker.Core.Workflow;
 
 /// <summary>
 /// The live, finite-state workflow for one check run:
-/// Idle → (Running: receive → trace → compose → save) → Completed | Failed.
+/// Idle → (Running: receive → locate_main → discover → parse_main → trace_calls →
+/// switch_cases → weld_program → spot_count → scope → compose → save) → Completed | Failed.
 /// A failed state records the step that was active so the front end can mark it red.
 /// </summary>
 public sealed class WorkflowStateMachine
 {
     private readonly HashSet<string> _done = new(StringComparer.Ordinal);
     private readonly List<string> _history = [];
+    private readonly Dictionary<string, string> _details = new(StringComparer.Ordinal);
 
     public WorkflowPhase Phase { get; private set; } = WorkflowPhase.Idle;
     public string? CurrentId { get; private set; }
@@ -24,12 +26,14 @@ public sealed class WorkflowStateMachine
         Detail = detail;
         _done.Clear();
         _history.Clear();
+        _details.Clear();
     }
 
     public void Begin(string displayName)
     {
         _done.Clear();
         _history.Clear();
+        _details.Clear();
         CurrentId = null;
         FailedId = null;
         Phase = WorkflowPhase.Running;
@@ -41,23 +45,32 @@ public sealed class WorkflowStateMachine
     public void Enter(string id, string? detail = null)
     {
         if (!WorkflowStepIds.All.Contains(id, StringComparer.Ordinal)) return;
-        if (Phase is WorkflowPhase.Idle or WorkflowPhase.Completed or WorkflowPhase.Failed)
+        if (Phase != WorkflowPhase.Running) return;
+        string resolvedDetail = string.IsNullOrWhiteSpace(detail) ? WorkflowDefaults.RuntimeDetailOf(id) : detail;
+        if (_done.Contains(id) && !string.Equals(CurrentId, id, StringComparison.Ordinal))
         {
-            Phase = WorkflowPhase.Running;
-            _done.Clear();
-            _history.Clear();
-            FailedId = null;
+            // Late progress/evidence for an already completed step updates its result line
+            // without moving the state machine backwards.
+            _details[id] = resolvedDetail;
+            return;
         }
-        if (CurrentId is not null && !string.Equals(CurrentId, id, StringComparison.Ordinal))
-            _done.Add(CurrentId);
-        CurrentId = id;
-        Detail = string.IsNullOrWhiteSpace(detail) ? WorkflowDefaults.RuntimeDetailOf(id) : detail;
+        if (!string.Equals(CurrentId, id, StringComparison.Ordinal))
+        {
+            if (CurrentId is not null) _done.Add(CurrentId);
+            CurrentId = id;
+            _details[id] = resolvedDetail;
+            AppendHistory(id);
+        }
+        else
+        {
+            _details[id] = resolvedDetail;
+        }
+        Detail = resolvedDetail;
         if (id == WorkflowStepIds.Done)
         {
             _done.Add(WorkflowStepIds.Done);
             Phase = WorkflowPhase.Completed;
         }
-        AppendHistory(id);
     }
 
     public void Complete(string? detail = null)
@@ -70,6 +83,7 @@ public sealed class WorkflowStateMachine
         Detail = string.IsNullOrWhiteSpace(detail)
             ? WorkflowDefaults.RuntimeDetailOf(WorkflowStepIds.Done)
             : detail;
+        _details[WorkflowStepIds.Done] = Detail;
         AppendHistory(WorkflowStepIds.Done);
     }
 
@@ -95,6 +109,7 @@ public sealed class WorkflowStateMachine
                 Id = step.Id,
                 Label = step.Label,
                 Description = step.Description,
+                Detail = _details.TryGetValue(step.Id, out string? detail) ? detail : step.Description,
                 Visible = step.Visible,
                 Ordinal = ordinal,
                 State = state
@@ -106,7 +121,8 @@ public sealed class WorkflowStateMachine
             Steps = steps,
             CurrentId = CurrentId ?? "",
             Detail = Detail,
-            History = _history.ToArray()
+            History = _history.ToArray(),
+            StepDetails = new Dictionary<string, string>(_details, StringComparer.Ordinal)
         };
     }
 

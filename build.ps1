@@ -60,7 +60,7 @@ Invoke-Dotnet -Arguments @(
 $exe = Join-Path $publishDir 'WeldPointChecker.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Publish did not produce WeldPointChecker.exe' }
 
-$version = '1.3.0'
+$version = '1.4.0'
 Write-Host '[3/4] Updating release executables...'
 $releaseDir = Join-Path $root 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null

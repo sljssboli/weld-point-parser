@@ -6,7 +6,7 @@
         mc:Ignorable="d"
         Title="焊点清点台 · WeldPointChecker"
         Icon="pack://application:,,,/WeldPointChecker;component/Assets/app.ico"
-        Width="1720" Height="980" MinWidth="1280" MinHeight="760"
+        Width="1720" Height="980" MinWidth="1400" MinHeight="820"
         WindowStartupLocation="CenterScreen"
         Background="#F5F2EA"
         FontFamily="{StaticResource UiFont}"
@@ -51,6 +51,81 @@
                         <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModelScopeCheckStyle" TargetType="{x:Type CheckBox}">
+            <Setter Property="Foreground" Value="#345156"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type CheckBox}">
+                        <Border x:Name="Bd" Background="#F2F6F1" BorderBrush="#DCE6DE" BorderThickness="1"
+                                CornerRadius="11" Padding="8,4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                                <Border x:Name="Track" Grid.Column="1" Width="28" Height="16" CornerRadius="8"
+                                        Background="#C7D2CC" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <Ellipse x:Name="Knob" Width="12" Height="12" Fill="#FFFFFF"
+                                             HorizontalAlignment="Left" Margin="2,0,0,0"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#E1F2E9"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#A5D2BC"/>
+                                <Setter TargetName="Track" Property="Background" Value="#1B9871"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,2,0"/>
+                                <Setter Property="Foreground" Value="#14624F"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ConfigScopeCheckStyle" TargetType="{x:Type CheckBox}">
+            <Setter Property="Foreground" Value="#6F8585"/>
+            <Setter Property="FontSize" Value="10.7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,4,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type CheckBox}">
+                        <Border x:Name="Chip" Background="#F5F7F3" BorderBrush="#DCE5DE" BorderThickness="1"
+                                CornerRadius="8" Padding="6,3">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="Dot" Width="6" Height="6" Fill="#A5B5B1"
+                                         VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="#E5F3EB"/>
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="#A9D4BF"/>
+                                <Setter TargetName="Dot" Property="Fill" Value="#1B9871"/>
+                                <Setter Property="Foreground" Value="#14624F"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -125,9 +200,11 @@
             <!-- Main content: workflow state machine + page content -->
             <Grid Grid.Row="1" Margin="32,16,32,12">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="318"/>
-                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="340"/>
+                    <ColumnDefinition Width="16"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="340"/>
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" Background="#FFFFFC" CornerRadius="22"
@@ -169,7 +246,7 @@
                                                Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
-                            <TextBlock x:Name="WorkflowProgressText" Text="0 / 5" FontSize="11"
+                            <TextBlock x:Name="WorkflowProgressText" Text="0 / 12" FontSize="11"
                                        Foreground="{StaticResource MutedBrush}"
                                        HorizontalAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
@@ -456,6 +533,50 @@
                     </StackPanel>
                 </Border>
                 </Grid>
+
+                <Border Grid.Column="4" Background="#FFFFFC" CornerRadius="22"
+                        BorderBrush="#DCE4DE" BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
+                                          Color="#193A40" Opacity="0.08"/>
+                    </Border.Effect>
+                    <Grid Margin="16,17,16,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="SCOPE SWITCHES" FontSize="9.5" FontWeight="SemiBold"
+                                       Foreground="#899D9B"/>
+                            <TextBlock Text="核对范围 · 显式开关" FontSize="18" FontWeight="Bold"
+                                       Foreground="{StaticResource InkBrush}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ScopeSummaryText" Grid.Row="1" Margin="0,10,0,0"
+                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#35565A"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="2" Margin="0,5,0,10" FontSize="10.5" Foreground="#8A9D9B"
+                                   TextWrapping="Wrap" LineHeight="16"
+                                   Text="实际发现项默认全开；由工程师按现场实际手动关闭，关闭项不参与下一次核对。"/>
+                        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Margin="0,0,-4,0">
+                            <StackPanel x:Name="ScopeModelsPanel" Margin="0,0,4,0"/>
+                        </ScrollViewer>
+                        <Border Grid.Row="4" BorderBrush="#E4EADF" BorderThickness="0,1,0,0"
+                                Padding="0,9,0,0" Margin="0,8,0,0">
+                            <StackPanel>
+                                <Button x:Name="ScopeResetButton" Style="{StaticResource GhostButton}"
+                                        Content="全部重新启用" Click="ScopeReset_Click"
+                                        HorizontalAlignment="Left" Padding="8,5" FontSize="11.5"/>
+                                <TextBlock Text="修改只影响下一步核对的范围；历史台账按当前启用范围显示。"
+                                           FontSize="10" Foreground="#8A9D9B" TextWrapping="Wrap"
+                                           LineHeight="15" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- Output folder / recent actions bar -->

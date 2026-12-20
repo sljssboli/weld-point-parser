@@ -42,6 +42,17 @@ public sealed record RobotAnalysis(
     IReadOnlyList<RawCheckRow> Rows,
     IReadOnlyList<AnalysisDiagnostic> Diagnostics);
 
+/// <summary>
+/// A main model discovered structurally from MAIN.JBI's I001 branch even when that branch is
+/// COMM-disabled or produces no welding rows. It only describes available choices; it is never
+/// a pre-selected/disabled filter by itself.
+/// </summary>
+public sealed record ScopeModelCandidate(
+    string ModelKey,
+    string MainCase,
+    string ModelName,
+    string ModelDisplayName);
+
 public sealed record ProjectAnalysis(
     string SourcePath,
     DateTimeOffset AnalyzedAt,
@@ -50,6 +61,7 @@ public sealed record ProjectAnalysis(
 {
     public IEnumerable<RawCheckRow> AllRows => Robots.SelectMany(r => r.Rows);
     public int DiscoveredRobotCount { get; init; } = Robots.Count;
+    public IReadOnlyList<ScopeModelCandidate> ModelCatalog { get; init; } = [];
 }
 
 public static class ModelIdentity

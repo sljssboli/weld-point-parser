@@ -4,6 +4,7 @@ using System.Text;
 using WeldPointChecker.Core;
 using WeldPointChecker.Core.Analysis;
 using WeldPointChecker.Core.Excel;
+using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
 using WeldPointChecker.Core.Workflow;
@@ -32,7 +33,8 @@ internal static class Program
             ("UB 真实命名规范：I003 Config、I002 路由忽略、车型归并", TestUbConventions),
             ("核对流程：样表格式、仅列实际配置、同日起追加列、变更留痕", TestPipelineHistory),
             ("ZIP 输入与错误输入提示", TestZipAndInvalidInput),
-            ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine)
+            ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine),
+            ("核对范围开关：主车型/Config 手动关闭、输出过滤、重开恢复", TestScopeSwitches)
         ];
 
         foreach ((string name, Action body) in tests)
@@ -342,33 +344,32 @@ internal static class Program
         string workflowPath = Path.Combine(scope.Path, "workflow.json");
         var store = new WorkflowStore(workflowPath);
         WorkflowDefinition definition = store.Load();
-        AssertEqual(5, definition.Steps.Count, "default workflow step count");
+        AssertEqual(WorkflowStepIds.All.Length, definition.Steps.Count, "default workflow step count");
         AssertSequence(WorkflowStepIds.All, definition.Steps.Select(s => s.Id));
 
         // Manual edits: rename, hide, reorder and persist.
         definition.Steps.First(s => s.Id == WorkflowStepIds.Receive).Label = "导入项目";
-        definition.Steps.First(s => s.Id == WorkflowStepIds.Trace).Visible = false;
-        WorkflowStepDefinition traceStep = definition.Steps.First(s => s.Id == WorkflowStepIds.Trace);
+        definition.Steps.First(s => s.Id == WorkflowStepIds.TraceCalls).Visible = false;
+        WorkflowStepDefinition traceStep = definition.Steps.First(s => s.Id == WorkflowStepIds.TraceCalls);
         definition.Steps.Remove(traceStep);
         definition.Steps.Insert(0, traceStep);
         store.Save(definition);
         WorkflowDefinition reloaded = new WorkflowStore(workflowPath).Load();
-        AssertEqual(WorkflowStepIds.Trace, reloaded.Steps[0].Id, "reordered first step");
+        AssertEqual(WorkflowStepIds.TraceCalls, reloaded.Steps[0].Id, "reordered first step");
         AssertEqual("导入项目", reloaded.Steps.First(s => s.Id == WorkflowStepIds.Receive).Label, "renamed label");
-        AssertTrue(!reloaded.Steps.First(s => s.Id == WorkflowStepIds.Trace).Visible, "hidden flag persists");
+        AssertTrue(!reloaded.Steps.First(s => s.Id == WorkflowStepIds.TraceCalls).Visible, "hidden flag persists");
 
         // Damaged/partial hand-edited JSON must still expose every built-in state.
         File.WriteAllText(workflowPath,
             "{\"schemaVersion\":1,\"steps\":[{\"id\":\"save\",\"label\":\"落账\",\"description\":\"\",\"visible\":true}]}");
         WorkflowDefinition repaired = new WorkflowStore(workflowPath).Load();
-        AssertEqual(5, repaired.Steps.Count, "missing built-in steps restored");
-        AssertEqual(WorkflowStepIds.Save, repaired.Steps[0].Id, "kept custom start step");
-        AssertEqual("落账", repaired.Steps[0].Label, "kept custom label");
+        AssertEqual(WorkflowStepIds.All.Length, repaired.Steps.Count, "missing built-in steps restored");
+        AssertEqual("落账", repaired.Steps.First(s => s.Id == WorkflowStepIds.Save).Label, "kept custom label through v1 migration");
         AssertTrue(repaired.Steps.Any(s => s.Id == WorkflowStepIds.Receive && s.Label == "接收工程"), "default appended");
 
         // The real checker must emit the running states in the same order the UI animates.
         string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
-        var stages = new List<string>();
+        var signals = new List<WorkflowSignal>();
         CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 20, 9, 0, 0)).Run(
             project,
             new CheckOptions
@@ -376,11 +377,18 @@ internal static class Program
                 OutputDirectory = Path.Combine(scope.Path, "out"),
                 StatePath = Path.Combine(scope.Path, "state.json")
             },
-            stageProgress: new InlineProgress<string>(stages.Add));
+            workflow: new InlineProgress<WorkflowSignal>(signals.Add));
         AssertTrue(File.Exists(outcome.WorkbookPath), "workflow test workbook written");
+        var stages = new List<string>();
+        foreach (WorkflowSignal signal in signals)
+            if (stages.Count == 0 || stages[^1] != signal.StepId) stages.Add(signal.StepId);
         AssertSequence(
-            [WorkflowStepIds.Receive, WorkflowStepIds.Trace, WorkflowStepIds.Compose, WorkflowStepIds.Save],
+            WorkflowStepIds.All.Where(id => id != WorkflowStepIds.Done),
             stages);
+        AssertTrue(signals.Any(s => s.StepId == WorkflowStepIds.LocateMain && s.Detail!.Contains("MAIN.JBI")),
+            "locate-main signal includes MAIN.JBI details");
+        AssertTrue(signals.Any(s => s.StepId == WorkflowStepIds.Receive && s.Detail!.Contains("输入：")),
+            "receive signal includes input details");
 
         WorkflowDefinition defaults = WorkflowDefinition.CreateDefault();
         var machine = new WorkflowStateMachine();
@@ -391,25 +399,79 @@ internal static class Program
         WorkflowSnapshot receiving = machine.Snapshot(defaults);
         AssertEqual(WorkflowStepState.Active, receiving.Steps.First(s => s.Id == WorkflowStepIds.Receive).State, "receive active");
         AssertTrue(receiving.Steps.All(s => s.State != WorkflowStepState.Done), "new run does not inherit completed states");
-        machine.Enter(WorkflowStepIds.Trace);
-        machine.Enter(WorkflowStepIds.Compose);
-        machine.Enter(WorkflowStepIds.Save);
+        foreach (string id in WorkflowStepIds.All.Where(id => id != WorkflowStepIds.Done))
+            machine.Enter(id);
         machine.Complete("完成");
         WorkflowSnapshot completed = machine.Snapshot(defaults);
         AssertEqual(WorkflowPhase.Completed, completed.Phase, "completed phase");
         AssertTrue(completed.Steps.All(s => s.State == WorkflowStepState.Done), "all steps done");
-        AssertSequence(
-            [WorkflowStepIds.Receive, WorkflowStepIds.Trace, WorkflowStepIds.Compose, WorkflowStepIds.Save, WorkflowStepIds.Done],
-            completed.History);
+        AssertSequence(WorkflowStepIds.All, completed.History);
 
         machine.Begin("坏输入");
-        machine.Enter(WorkflowStepIds.Trace);
+        machine.Enter(WorkflowStepIds.TraceCalls);
         machine.Fail("boom");
         WorkflowSnapshot failed = machine.Snapshot(repaired);
         AssertEqual(WorkflowPhase.Failed, failed.Phase, "failed phase");
         AssertEqual(WorkflowStepState.Done, failed.Steps.First(s => s.Id == WorkflowStepIds.Receive).State, "previous step done");
-        AssertEqual(WorkflowStepState.Failed, failed.Steps.First(s => s.Id == WorkflowStepIds.Trace).State, "current step failed");
+        AssertEqual(WorkflowStepState.Failed, failed.Steps.First(s => s.Id == WorkflowStepIds.TraceCalls).State, "current step failed");
         AssertEqual("boom", failed.Detail, "failed detail");
+    }
+
+    private static void TestScopeSwitches()
+    {
+        using var scope = new TempScope("scope");
+        string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false), ("FE030_R01", true));
+        string output = Path.Combine(scope.Path, "out");
+        string statePath = Path.Combine(scope.Path, "state.json");
+        var times = new Queue<DateTimeOffset>(
+        [
+            Offset(2026, 12, 20, 10, 0, 1), Offset(2026, 12, 20, 10, 0, 2),
+            Offset(2026, 12, 20, 10, 0, 3), Offset(2026, 12, 20, 10, 0, 4)
+        ]);
+        var service = new CheckService(() => times.Dequeue());
+        var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "机舱PLC18" };
+        var store = new LedgerStore(statePath);
+
+        CheckOutcome first = service.Run(project, options);
+        var state = store.Load();
+        ProjectLedger ledger = state.Projects.Single();
+        AssertEqual(0, ledger.Scope.DisabledModels.Count, "no model is auto-disabled on first run");
+        AssertSequence(["1", "2", "3", "4", "5", "6"],
+            ledger.Models.OrderBy(m => m.MainCase, NaturalStringComparer.Instance).Select(m => m.MainCase));
+        AssertTrue(ledger.Models.Where(m => m.MainCase is "1" or "2" or "3")
+            .All(m => m.Configs.Count == 1 && m.Configs[0].RawKey == "1"), "disabled branches appear as available scope choices");
+        AssertTrue(ledger.Models.Any(m => m.DisplayName == "4(T1E)" && m.Configs.Count >= 2), "observed Config choices stored");
+
+        ModelGroupLedger model4 = ledger.Models.First(m => m.MainCase == "4");
+        ledger.Scope.DisabledModels.Add(model4.Key);
+        store.Save(state);
+        CheckOutcome second = service.Run(project, options);
+        AssertTrue(second.PreviewRows.All(r => r.Model != model4.DisplayName), "disabled main model removed from new workbook");
+        AssertTrue(second.PreviewRows.Count < first.PreviewRows.Count, "disabled main model reduced output rows");
+        AssertTrue(store.Load().Projects.Single().Scope.DisabledModels.Contains(model4.Key), "manual model switch persists");
+
+        var state2 = store.Load();
+        ProjectLedger ledger2 = state2.Projects.Single();
+        ModelGroupLedger model5 = ledger2.Models.First(m => m.MainCase == "5");
+        ConfigLaneLedger config5 = model5.Configs.First(c =>
+            second.PreviewRows.Any(r => r.Model == model5.DisplayName && r.Config == c.Lane));
+        ledger2.Scope.DisabledConfigs[model5.Key] = [config5.RawKey];
+        store.Save(state2);
+        CheckOutcome third = service.Run(project, options);
+        AssertTrue(third.PreviewRows.All(r =>
+            !(r.Model == model5.DisplayName && r.Config == config5.Lane)), "disabled Config switch removed only that row");
+        AssertTrue(third.PreviewRows.Count < second.PreviewRows.Count, "disabled Config switch reduced output rows");
+
+        var state3 = store.Load();
+        ProjectLedger ledger3 = state3.Projects.Single();
+        ledger3.Scope.DisabledModels.Clear();
+        ledger3.Scope.DisabledConfigs.Clear();
+        store.Save(state3);
+        CheckOutcome fourth = service.Run(project, options);
+        AssertEqual(first.PreviewRows.Count, fourth.PreviewRows.Count, "re-enabling all switches restores original rows");
+        AssertTrue(fourth.PreviewRows.Any(r => r.Model == model4.DisplayName), "re-enabled model returns");
+        AssertTrue(fourth.PreviewRows.Any(r => r.Model == model5.DisplayName && r.Config == config5.Lane),
+            "re-enabled Config returns");
     }
 
     private static void TestZipAndInvalidInput()

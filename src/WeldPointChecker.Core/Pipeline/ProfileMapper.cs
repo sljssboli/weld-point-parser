@@ -111,5 +111,27 @@ public static class ProfileMapper
                 group.Configs.Add(new ConfigLaneLedger { RawKey = rawKey, Lane = lane });
             }
         }
+
+        // Also persist models discovered structurally from MAIN's I001 wrapper branches even
+        // when the site COMM-disabled them (e.g. T15/T11/T15C). This makes every real choice
+        // visible to the engineer's manual switches without pre-selecting or auto-disabling it.
+        foreach (ScopeModelCandidate candidate in analysis.ModelCatalog)
+        {
+            ModelGroupLedger? group = project.Models.FirstOrDefault(m =>
+                string.Equals(m.Key, candidate.ModelKey, StringComparison.Ordinal));
+            if (group is null)
+            {
+                group = new ModelGroupLedger
+                {
+                    Key = candidate.ModelKey,
+                    MainCase = candidate.MainCase,
+                    Name = candidate.ModelName,
+                    DisplayName = candidate.ModelDisplayName
+                };
+                project.Models.Add(group);
+            }
+            if (group.Configs.Count == 0)
+                group.Configs.Add(new ConfigLaneLedger { RawKey = "1", Lane = 1 });
+        }
     }
 }

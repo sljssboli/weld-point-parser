@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using WeldPointChecker.Core.Text;
+using WeldPointChecker.Core.Workflow;
 
 namespace WeldPointChecker.Core.Analysis;
 
@@ -15,22 +16,65 @@ public sealed class ProjectAnalyzer
         @"^P\d+[_\-\s]+(.+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>Lightweight startup refresh: only enumerate the real MAIN/I001 model choices.</summary>
+    public static IReadOnlyList<ScopeModelCandidate> DiscoverModelCatalog(string projectRoot)
+    {
+        IReadOnlyList<RobotRoot> roots = RobotDiscovery.Discover(Path.GetFullPath(projectRoot));
+        return ScopeCatalogScanner.Discover(roots);
+    }
+
     public ProjectAnalysis Analyze(
         string projectRoot,
         IProgress<string>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<WorkflowSignal>? workflow = null)
     {
         string root = Path.GetFullPath(projectRoot);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.LocateMain, "正在扫描工程目录，定位 MAIN.JBI …"));
         IReadOnlyList<RobotRoot> roots = RobotDiscovery.Discover(root, progress);
+        string firstMain = Path.GetRelativePath(root, Path.Combine(roots[0].RootPath, "MAIN.JBI"))
+            .Replace('\\', '/');
+        string[] stations = roots.Select(r => r.Station).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s, NaturalStringComparer.Instance).ToArray();
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.LocateMain,
+            $"找到 {roots.Count} 个 MAIN.JBI · 首个 {firstMain}"));
+        string stationPreview = string.Join("、", stations.Take(5)) + (stations.Length > 5 ? "…" : "");
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Discover,
+            $"{roots.Count} 台机器人 · {stations.Length} 个工位（{stationPreview}）"));
         var rawRobots = new List<RobotAnalysis>();
 
-        foreach (RobotRoot robotRoot in roots)
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.ParseMain,
+            $"准备读取 {roots.Count} 个 MAIN.JBI 主程序"));
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
+            $"沿 CALL 追踪 {roots.Count} 台机器人的调用链 …"));
+        for (int rootIndex = 0; rootIndex < roots.Count; rootIndex++)
         {
+            RobotRoot robotRoot = roots[rootIndex];
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report($"正在追踪 {robotRoot.Station} / {robotRoot.RobotName} …");
+            workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
+                $"正在追踪 {rootIndex + 1}/{roots.Count}：{robotRoot.Station} / {robotRoot.RobotName}"));
             RobotAnalysis result = new RobotTracer(robotRoot).Trace(cancellationToken);
             rawRobots.Add(result);
         }
+
+        var rawRows = rawRobots.SelectMany(r => r.Rows).ToList();
+        string mainCases = string.Join("、", rawRows.Select(r => r.MainCase).Distinct(StringComparer.Ordinal)
+            .OrderBy(s => s, NaturalStringComparer.Instance));
+        string configCases = string.Join("、", rawRows.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal)
+            .OrderBy(s => int.TryParse(s, out int parsed) ? parsed : int.MaxValue)
+            .ThenBy(s => s, NaturalStringComparer.Instance).Take(12));
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
+            $"已追踪 {roots.Count} 台机器人 · 到达 {rawRows.Count} 条配置分支"));
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.SwitchCases,
+            $"I001 主车型 {mainCases} · I003 Config 值 {configCases}" +
+            (rawRows.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal).Count() > 12 ? "…" : "")));
+        int weldPrograms = rawRows.SelectMany(r => r.WeldPrograms)
+            .Select(h => h.ProgramName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.WeldProgram,
+            $"识别到 {weldPrograms} 个含 SVSPOTMOV 的焊接程序"));
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.SpotCount,
+            $"按 SVSPOTMOV 汇总 {rawRows.Count} 条车型 / Config 行"));
 
         Dictionary<string, string> canonicalNames = BuildCanonicalModelNames(rawRobots);
         var included = new List<RobotAnalysis>();
@@ -78,9 +122,19 @@ public sealed class ProjectAnalyzer
 
         progress?.Report(
             $"调用链追踪完成：扫描 {rawRobots.Count} 台机器人，{included.Count} 台形成焊点行，共 {included.Sum(r => r.Rows.Count)} 条配置分支");
+        var catalog = ScopeCatalogScanner.Discover(roots).ToDictionary(c => c.ModelKey, StringComparer.Ordinal);
+        foreach (RobotAnalysis robot in included)
+        {
+            foreach (RawCheckRow row in robot.Rows)
+            {
+                catalog[row.ModelKey] = new ScopeModelCandidate(
+                    row.ModelKey, row.MainCase, row.ModelName, row.ModelDisplayName);
+            }
+        }
         return new ProjectAnalysis(root, DateTimeOffset.Now, included, diagnostics)
         {
-            DiscoveredRobotCount = rawRobots.Count
+            DiscoveredRobotCount = rawRobots.Count,
+            ModelCatalog = catalog.Values.OrderBy(c => c.MainCase, NaturalStringComparer.Instance).ToList()
         };
     }
 

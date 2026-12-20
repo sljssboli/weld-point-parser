@@ -44,6 +44,8 @@ public sealed class WorkflowStore(string workflowPath)
             WorkflowDefinition definition =
                 JsonSerializer.Deserialize<WorkflowDefinition>(File.ReadAllText(WorkflowPath, Encoding.UTF8), JsonOptions)
                 ?? WorkflowDefinition.CreateDefault();
+            if (definition.SchemaVersion < WorkflowDefinition.CurrentSchemaVersion)
+                definition = MigrateFromV1(definition);
             definition.Normalize();
             return definition;
         }
@@ -53,6 +55,50 @@ public sealed class WorkflowStore(string workflowPath)
             return WorkflowDefinition.CreateDefault();
         }
     }
+
+    /// <summary>
+    /// v1.3.0 stored five coarse states. Keep any manual labels/hidden flags while expanding
+    /// the five states into the detailed v1.4 state machine.
+    /// </summary>
+    private static WorkflowDefinition MigrateFromV1(WorkflowDefinition old)
+    {
+        WorkflowDefinition fresh = WorkflowDefinition.CreateDefault();
+        var oldById = new Dictionary<string, WorkflowStepDefinition>(StringComparer.Ordinal);
+        foreach (WorkflowStepDefinition step in old.Steps ?? []) oldById.TryAdd(step.Id, step);
+        foreach (WorkflowStepDefinition step in fresh.Steps)
+        {
+            string oldId = step.Id == WorkflowStepIds.TraceCalls ? "trace" : step.Id;
+            if (!oldById.TryGetValue(oldId, out WorkflowStepDefinition? legacy)) continue;
+            if (!string.IsNullOrWhiteSpace(legacy.Label) &&
+                !string.Equals(legacy.Label, LegacyLabelOf(oldId), StringComparison.Ordinal))
+                step.Label = legacy.Label.Trim();
+            if (!string.IsNullOrWhiteSpace(legacy.Description) &&
+                !string.Equals(legacy.Description, LegacyDescriptionOf(oldId), StringComparison.Ordinal))
+                step.Description = legacy.Description.Trim();
+            step.Visible = legacy.Visible;
+        }
+        return fresh;
+    }
+
+    private static string LegacyLabelOf(string id) => id switch
+    {
+        "receive" => "接收工程",
+        "trace" => "分析调用链",
+        "compose" => "生成核对表",
+        "save" => "保存台账",
+        "done" => "核对完成",
+        _ => ""
+    };
+
+    private static string LegacyDescriptionOf(string id) => id switch
+    {
+        "receive" => "校验输入，定位 MAIN.JBI；必要时解压工程包",
+        "trace" => "发现工位与机器人，沿 CALL / SWITCH CASE 追踪调用链",
+        "compose" => "归并主车型与 Config，写入带本轮时间戳的 Excel",
+        "save" => "追加本轮历史列，保存到本机持久化台账",
+        "done" => "本轮结果入账，可直接继续导入下一个工程",
+        _ => ""
+    };
 
     public void Save(WorkflowDefinition definition)
     {

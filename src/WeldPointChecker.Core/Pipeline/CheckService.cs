@@ -37,7 +37,7 @@ public sealed class CheckService
         CheckOptions? options = null,
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default,
-        IProgress<string>? stageProgress = null)
+        IProgress<WorkflowSignal>? workflow = null)
     {
         options ??= new CheckOptions();
         DateTimeOffset now = _clock();
@@ -48,17 +48,31 @@ public sealed class CheckService
             options.OutputDirectory ?? state.OutputDirectory ?? DefaultOutputDirectory);
         Directory.CreateDirectory(outputDirectory);
 
-        stageProgress?.Report(WorkflowStepIds.Receive);
+        bool inputIsDirectory = Directory.Exists(inputPath);
+        string inputKind = inputIsDirectory
+            ? "工程文件夹"
+            : Path.GetExtension(inputPath).ToLowerInvariant() switch
+            {
+                ".zip" => "ZIP 压缩包", ".7z" => "7Z 压缩包", ".rar" => "RAR 压缩包",
+                ".jbi" => "JBI 程序", _ => "输入路径"
+            };
+        string inputName = Path.GetFileName(Path.TrimEndingDirectorySeparator(inputPath));
+        if (string.IsNullOrWhiteSpace(inputName)) inputName = inputPath;
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Receive,
+            $"输入：{inputKind}「{inputName}」 · {Path.GetFullPath(inputPath)}"));
         progress?.Report("正在读取机器人工程 …");
         using ResolvedInput resolved = InputResolver.Prepare(inputPath, progress);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Receive,
+            inputIsDirectory
+                ? $"输入：工程文件夹「{inputName}」 · 根目录 {resolved.RootPath}"
+                : $"输入：{inputKind}「{inputName}」 · 已备好 {resolved.RootPath}"));
         string lineName = !string.IsNullOrWhiteSpace(options.LineName)
             ? options.LineName.Trim()
             : string.IsNullOrWhiteSpace(resolved.SuggestedLineName)
                 ? AppInfo.DefaultLineName
                 : resolved.SuggestedLineName;
         var analyzer = new ProjectAnalyzer();
-        stageProgress?.Report(WorkflowStepIds.Trace);
-        ProjectAnalysis analysis = analyzer.Analyze(resolved.RootPath, progress, cancellationToken);
+        ProjectAnalysis analysis = analyzer.Analyze(resolved.RootPath, progress, cancellationToken, workflow);
         if (!analysis.AllRows.Any())
         {
             throw new WeldInputException(
@@ -66,16 +80,25 @@ public sealed class CheckService
                 "请确认拖入的是完整的安川机器人工程，且 MAIN.JBI 中的焊点程序调用未被 COMM 注释。");
         }
 
-        stageProgress?.Report(WorkflowStepIds.Compose);
         cancellationToken.ThrowIfCancellationRequested();
         ProjectLedger project = ProfileMapper.FindOrCreate(state, analysis, lineName, now);
-        var allRuns = new List<RunLedger>(project.Runs);
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        ProjectAnalysis scopedAnalysis = ScopeFilter.Apply(analysis, scope);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Scope, DescribeScope(project, scope)));
+        if (!scopedAnalysis.AllRows.Any())
+        {
+            throw new WeldInputException(
+                "当前“核对范围”开关把所有有效行都排除了。\n\n" +
+                "请在窗口右侧至少启用一个主车型，并启用其下至少一个 Config 后再导入工程。");
+        }
+        var allRuns = ScopeFilter.FilterRuns(project.Runs, project, scope);
         string label = MakeUniqueLabel(project.Runs, now);
         string stamp = now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         (string workbookPath, string auditPath) = MakeUniqueOutputPaths(outputDirectory, lineName, stamp);
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (RobotAnalysis robot in analysis.Robots)
+        foreach (RobotAnalysis robot in scopedAnalysis.Robots)
         {
             foreach (RawCheckRow row in robot.Rows)
             {
@@ -93,15 +116,19 @@ public sealed class CheckService
             AuditPath = auditPath,
             SourcePath = Path.GetFullPath(inputPath),
             RowCount = counts.Count,
-            Stations = analysis.Robots.Select(r => r.Station).Distinct(StringComparer.OrdinalIgnoreCase)
+            Stations = scopedAnalysis.Robots.Select(r => r.Station).Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(s => s, NaturalStringComparer.Instance).ToList(),
-            Robots = analysis.Robots.Select(r => r.Station + "/" + r.RobotName).ToList(),
+            Robots = scopedAnalysis.Robots.Select(r => r.Station + "/" + r.RobotName).ToList(),
             Counts = counts
         };
         allRuns.Add(newRun);
 
-        var composed = WorkbookComposer.Compose(analysis, project, allRuns, lineName, now);
-        IReadOnlyList<string> warnings = analysis.Diagnostics
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Compose,
+            $"正在生成 Excel：{scopedAnalysis.Robots.Count} 台机器人 · {newRun.Counts.Count} 条已启用配置行"));
+        var composed = WorkbookComposer.Compose(scopedAnalysis, project, allRuns, lineName, now);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Compose,
+            $"已生成 {composed.Document.Sheets.Count} 张工作表 · {composed.Statistics.ConfigRowCount} 行 · 新增列 {label}"));
+        IReadOnlyList<string> warnings = scopedAnalysis.Diagnostics
             .Select(d => d.Message)
             .Distinct(StringComparer.Ordinal)
             .ToList();
@@ -115,7 +142,7 @@ public sealed class CheckService
             XlsxWriter.Write(tempWorkbook, composed.Document);
             VerifyWorkbook(tempWorkbook, composed.Document.Sheets.Count, label);
             string workbookHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(tempWorkbook))).ToLowerInvariant();
-            string auditJson = BuildAuditJson(analysis, project, composed, newRun, label, inputPath, workbookPath,
+            string auditJson = BuildAuditJson(scopedAnalysis, project, composed, newRun, label, inputPath, workbookPath,
                 workbookHash, lineName, now, outputDirectory);
             File.WriteAllText(tempAudit, auditJson, new UTF8Encoding(false));
 
@@ -136,7 +163,8 @@ public sealed class CheckService
         project.Runs.Add(newRun);
         state.OutputDirectory = outputDirectory;
         state.LastWorkbookPath = workbookPath;
-        stageProgress?.Report(WorkflowStepIds.Save);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Save,
+            $"正在保存台账：第 {allRuns.Count} 轮 · {newRun.Counts.Count} 行"));
         try
         {
             store.Save(state);
@@ -146,6 +174,8 @@ public sealed class CheckService
             throw new IOException(
                 "核对表已经写入，但历史台账无法保存，下一次核对将无法沿用本次时间列。\n" + ex.Message, ex);
         }
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.Save,
+            $"台账已保存：第 {allRuns.Count} 轮 · {label} · {newRun.Counts.Count} 行"));
 
         progress?.Report("核对完成");
         return new CheckOutcome
@@ -163,6 +193,20 @@ public sealed class CheckService
             Warnings = warnings,
             OutputDirectory = outputDirectory
         };
+    }
+
+    private static string DescribeScope(ProjectLedger project, ProjectScopeSettings scope)
+    {
+        var enabledModels = project.Models.Where(m => scope.IsModelEnabled(m.Key))
+            .OrderBy(m => m.MainCase, NaturalStringComparer.Instance).ToList();
+        string modelCodes = string.Join("、", enabledModels.Select(m => m.MainCase));
+        if (modelCodes.Length == 0) modelCodes = "无";
+        int totalConfigs = project.Models.Sum(m => m.Configs.Count);
+        int enabledConfigs = enabledModels.Sum(m => m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
+        string disabled = scope.DisabledModels.Count > 0
+            ? " · 已关闭主车型 " + string.Join("、", scope.DisabledModels)
+            : "";
+        return $"启用主车型 {modelCodes} · Config {enabledConfigs}/{totalConfigs}{disabled}";
     }
 
     private static string MakeUniqueLabel(IReadOnlyList<RunLedger> previousRuns, DateTimeOffset now)

@@ -16,6 +16,42 @@ public sealed class ProjectLedger
     public string CreatedAt { get; set; } = "";
     public List<ModelGroupLedger> Models { get; set; } = [];
     public List<RunLedger> Runs { get; set; } = [];
+    public ProjectScopeSettings Scope { get; set; } = new();
+}
+
+/// <summary>
+/// Per-project, engineer-controlled scope switches. Everything is enabled by default;
+/// nothing is disabled automatically. Lists store keys explicitly switched off.
+/// </summary>
+public sealed class ProjectScopeSettings
+{
+    public List<string> DisabledModels { get; set; } = [];
+    public Dictionary<string, List<string>> DisabledConfigs { get; set; } = new(StringComparer.Ordinal);
+
+    public bool IsModelEnabled(string modelKey) =>
+        !DisabledModels.Contains(modelKey, StringComparer.Ordinal);
+
+    public bool IsConfigEnabled(string modelKey, string rawConfigKey) =>
+        IsModelEnabled(modelKey) &&
+        !(DisabledConfigs.TryGetValue(modelKey, out List<string>? disabled) &&
+          disabled.Contains(rawConfigKey, StringComparer.Ordinal));
+
+    public bool IsConfigSwitchedOff(string modelKey, string rawConfigKey) =>
+        DisabledConfigs.TryGetValue(modelKey, out List<string>? disabled) &&
+        disabled.Contains(rawConfigKey, StringComparer.Ordinal);
+
+    public void Normalize()
+    {
+        DisabledModels = (DisabledModels ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).ToList();
+        var clean = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach ((string model, List<string> configs) in DisabledConfigs ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(model) || configs is null) continue;
+            var values = configs.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.Ordinal).ToList();
+            if (values.Count > 0) clean[model] = values;
+        }
+        DisabledConfigs = clean;
+    }
 }
 
 public sealed class ModelGroupLedger

@@ -55,7 +55,7 @@ internal static class Program
         };
         window.Show();
         Pump(250);
-        AssertWorkflow(window, "待命", "0 / 5");
+        AssertWorkflow(window, "待命", $"0 / {WorkflowStepIds.All.Length}");
         SaveSnapshot(window, Path.Combine(snapshotDir, "idle.png"));
 
         // 1) Exercise the real WPF DragOver -> Drop routed-event chain. DragEventArgs has an
@@ -78,7 +78,7 @@ internal static class Program
         WaitForBusyCycle(window, 180000);
         var panels = (FrameworkElement)window.FindName("ResultPanel");
         if (panels.Visibility != Visibility.Visible) throw new InvalidOperationException("WPF Drop did not produce the result panel");
-        AssertWorkflow(window, "已完成", "5 / 5");
+        AssertWorkflow(window, "已完成", $"{WorkflowStepIds.All.Length} / {WorkflowStepIds.All.Length}");
         SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
 
         // 2) Raise a second full WPF DragOver -> Drop while the ResultPanel is visible. This is
@@ -101,7 +101,7 @@ internal static class Program
             WaitForBusyCycle(window, 180000);
             if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
                 throw new InvalidOperationException("second WPF Drop on ResultPanel did not produce the result panel");
-            AssertWorkflow(window, "已完成", "5 / 5");
+            AssertWorkflow(window, "已完成", $"{WorkflowStepIds.All.Length} / {WorkflowStepIds.All.Length}");
             SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
         }
 
@@ -112,12 +112,13 @@ internal static class Program
         {
             IntPtr hwnd = new WindowInteropHelper(window).Handle;
             IntPtr hDrop = CreateDropFilesHandle(input);
+            int beforeWorkbooks = Directory.GetFiles(output, "*.xlsx").Length;
             if (!PostMessage(hwnd, 0x0233, hDrop, IntPtr.Zero))
                 throw new InvalidOperationException("PostMessage(WM_DROPFILES) failed: " + Marshal.GetLastWin32Error());
-            WaitForBusyCycle(window, 180000);
+            WaitForNewOutputAndIdle(window, output, beforeWorkbooks, 180000);
             if (((FrameworkElement)window.FindName("ResultPanel")).Visibility != Visibility.Visible)
                 throw new InvalidOperationException("WM_DROPFILES fallback did not produce the result panel");
-            AssertWorkflow(window, "已完成", "5 / 5");
+            AssertWorkflow(window, "已完成", $"{WorkflowStepIds.All.Length} / {WorkflowStepIds.All.Length}");
             SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
         }
 
@@ -146,7 +147,7 @@ internal static class Program
         while (!errorTask.IsCompleted) Pump(30);
         errorTask.GetAwaiter().GetResult();
         Pump(150);
-        AssertWorkflow(window, "失败", "0 / 5 · 中断");
+        AssertWorkflow(window, "失败", $"0 / {WorkflowStepIds.All.Length} · 中断");
         SaveSnapshot(window, Path.Combine(snapshotDir, "error.png"));
         try { File.Delete(dummyXlsx); } catch { }
 
@@ -181,7 +182,13 @@ internal static class Program
         var result = (FrameworkElement)window.FindName("ResultPanel");
         if (result.Visibility != Visibility.Visible)
             throw new InvalidOperationException("saved ledger was not shown automatically after reopening");
-        AssertWorkflow(window, "待命", "0 / 5");
+        AssertWorkflow(window, "待命", $"0 / {WorkflowStepIds.All.Length}");
+        var scopeAtOpen = (StackPanel)window.FindName("ScopeModelsPanel");
+        var initialModelSwitches = FindVisualChildren<CheckBox>(scopeAtOpen)
+            .Where(c => !(c.Tag?.ToString()?.Contains('\u001F') ?? false)).ToList();
+        Console.WriteLine($"scope at open: models={initialModelSwitches.Count} allOn={initialModelSwitches.All(c => c.IsChecked == true)}");
+        if (initialModelSwitches.Count != 6 || initialModelSwitches.Any(c => c.IsChecked != true))
+            throw new InvalidOperationException("scope switches must show all 6 main models, all enabled by default");
         SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_reopened.png"));
         var projectTabs = (Panel)window.FindName("ProjectTabsPanel");
         var stationTabs = (Panel)window.FindName("StationTabsPanel");
@@ -206,6 +213,53 @@ internal static class Program
             SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_other_station.png"));
             Console.WriteLine($"station-switch rows={grid.Items.Count} columns={grid.Columns.Count}");
         }
+
+        // Engineer manually disables models 1, 2, 3 on the real UB project (default is all on).
+        Button? ub60 = stationTabs.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Content == "UB60");
+        if (ub60 is not null)
+        {
+            ub60.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(300);
+            int before = grid.Items.Count;
+            foreach (string modelKey in new[] { "1", "2", "3" })
+            {
+                var panel = (StackPanel)window.FindName("ScopeModelsPanel");
+                CheckBox? modelSwitch = FindVisualChildren<CheckBox>(panel).FirstOrDefault(c =>
+                    !(c.Tag?.ToString()?.Contains('\u001F') ?? false) && c.Tag?.ToString() == modelKey);
+                if (modelSwitch is null) throw new InvalidOperationException("missing scope model switch " + modelKey);
+                modelSwitch.IsChecked = false;
+                modelSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump(260);
+            }
+            Console.WriteLine($"model switches 1/2/3 off: rows {before} -> {grid.Items.Count}");
+            if (grid.Items.Count >= before) throw new InvalidOperationException("disabling models 1/2/3 did not filter ledger rows");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_models_off.png"));
+        }
+
+        // Continue on UB10 and manually disable one Config of model 4; only that Config row disappears.
+        Button? ub10 = stationTabs.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Content == "UB10");
+        if (ub10 is not null)
+        {
+            ub10.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(300);
+            int before = grid.Items.Count;
+            var panel = (StackPanel)window.FindName("ScopeModelsPanel");
+            CheckBox? configSwitch = FindVisualChildren<CheckBox>(panel).FirstOrDefault(c =>
+                c.Tag?.ToString() == "4\u001F64");
+            if (configSwitch is null) throw new InvalidOperationException("missing Config 64 switch for model 4");
+            configSwitch.IsChecked = false;
+            configSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(300);
+            Console.WriteLine($"Config 64 off (model 4): rows {before} -> {grid.Items.Count}");
+            if (grid.Items.Count >= before) throw new InvalidOperationException("disabling Config 64 did not filter ledger rows");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_config_off.png"));
+        }
+
+        var resetScope = (Button)window.FindName("ScopeResetButton");
+        resetScope.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(300);
+        Console.WriteLine($"scope reset all on: rows={grid.Items.Count}");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_reset.png"));
 
         window.Close();
         Dispatcher.CurrentDispatcher.InvokeShutdown();
@@ -235,7 +289,8 @@ internal static class Program
         Console.WriteLine($"editor footer={editorFooter.ActualWidth:F0}x{editorFooter.ActualHeight:F0} save={editorSave.ActualWidth:F0}x{editorSave.ActualHeight:F0} saveX={editorSave.TranslatePoint(new Point(0,0), editorRoot).X:F0}");
         var rows = (StackPanel)window.FindName("RowsPanel");
         Console.WriteLine($"workflow editor rows={rows.Children.Count}");
-        if (rows.Children.Count != 5) throw new InvalidOperationException("workflow editor did not render 5 editable rows");
+        if (rows.Children.Count != WorkflowStepIds.All.Length)
+            throw new InvalidOperationException("workflow editor did not render all editable rows");
         SaveSnapshot(window, Path.Combine(snapshotDir, "workflow_editor.png"));
 
         MethodInfo move = typeof(WorkflowEditorWindow).GetMethod("MoveRow",
@@ -248,7 +303,9 @@ internal static class Program
             .Select(item => (string)item.GetType().GetProperty("Label")!.GetValue(item)!)
             .ToList();
         Console.WriteLine("workflow editor after move: " + string.Join(" | ", labels));
-        if (labels[0] != "分析调用链" || labels[1] != "接收工程")
+        string[] expectedLabels = WorkflowDefinition.CreateDefault().Steps.Select(s => s.Label).ToArray();
+        (expectedLabels[0], expectedLabels[1]) = (expectedLabels[1], expectedLabels[0]);
+        if (!expectedLabels.SequenceEqual(labels))
             throw new InvalidOperationException("workflow editor move-row did not reorder the definition");
         window.Close();
         Dispatcher.CurrentDispatcher.InvokeShutdown();
@@ -265,10 +322,22 @@ internal static class Program
         Console.WriteLine($"workflow: phase={phase.Text} progress={progress.Text} steps={steps.Children.Count} history={history.Text}");
         if (phase.Text != expectedPhase) throw new InvalidOperationException($"workflow phase {phase.Text} != {expectedPhase}");
         if (progress.Text != expectedProgress) throw new InvalidOperationException($"workflow progress {progress.Text} != {expectedProgress}");
-        if (steps.Children.Count != 5) throw new InvalidOperationException("workflow state machine did not render 5 steps");
+        if (steps.Children.Count != WorkflowStepIds.All.Length)
+            throw new InvalidOperationException("workflow state machine did not render every step");
         if (string.IsNullOrWhiteSpace(detail.Text)) throw new InvalidOperationException("workflow detail is empty");
         if (expectedPhase == "已完成" && !history.Text.Contains("核对完成", StringComparison.Ordinal))
             throw new InvalidOperationException("completed workflow history did not include final state");
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (T nested in FindVisualChildren<T>(child)) yield return nested;
+        }
     }
 
     private static DragEventArgs CreateDragEventArgs(IDataObject data, Window window)
@@ -295,6 +364,21 @@ internal static class Program
             Pump(30);
         }
         throw new TimeoutException("window did not finish the drop-triggered check in time");
+    }
+
+    private static void WaitForNewOutputAndIdle(Window window, string outputDir, int beforeCount, int timeoutMs)
+    {
+        FieldInfo busyField = typeof(MainWindow).GetField("_isBusy", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException("MainWindow._isBusy");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < timeoutMs)
+        {
+            Pump(20);
+            bool hasNewOutput = Directory.GetFiles(outputDir, "*.xlsx").Length > beforeCount;
+            bool busy = (bool)busyField.GetValue(window)!;
+            if (hasNewOutput && !busy) { Pump(160); return; }
+        }
+        throw new TimeoutException("WM_DROPFILES run did not finish in time");
     }
 
     private static IntPtr CreateDropFilesHandle(string path)

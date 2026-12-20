@@ -66,6 +66,7 @@ public partial class MainWindow : Window
         UpdateOutputBar();
         RefreshRecentButton();
         RenderWorkflowPanel();
+        RenderScopePanel();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -91,7 +92,53 @@ public partial class MainWindow : Window
         }
         else
         {
+            HydrateScopeCatalogs();
             ShowMostRecentLedger();
+        }
+    }
+
+    /// <summary>
+    /// Existing ledgers created before v1.4 only stored models that had welding rows. Refresh
+    /// the choice catalogue from the real MAIN/I001 branches so disabled-but-present models
+    /// are visible as switches. This never changes the engineer's disabled/enabled selection.
+    /// </summary>
+    private void HydrateScopeCatalogs()
+    {
+        bool changed = false;
+        foreach (ProjectLedger project in _state.Projects.Where(p => p.Runs.Count > 0))
+        {
+            string source = project.Runs[^1].SourcePath;
+            if (!Directory.Exists(source)) continue;
+            try
+            {
+                foreach (ScopeModelCandidate candidate in ProjectAnalyzer.DiscoverModelCatalog(source))
+                {
+                    ModelGroupLedger? group = project.Models.FirstOrDefault(m =>
+                        string.Equals(m.Key, candidate.ModelKey, StringComparison.Ordinal));
+                    if (group is null)
+                    {
+                        group = new ModelGroupLedger
+                        {
+                            Key = candidate.ModelKey,
+                            MainCase = candidate.MainCase,
+                            Name = candidate.ModelName,
+                            DisplayName = candidate.ModelDisplayName
+                        };
+                        project.Models.Add(group);
+                        changed = true;
+                    }
+                    if (group.Configs.Count == 0)
+                    {
+                        group.Configs.Add(new ConfigLaneLedger { RawKey = "1", Lane = 1 });
+                        changed = true;
+                    }
+                }
+            }
+            catch { /* source archive/moved: keep the already persisted choices */ }
+        }
+        if (changed)
+        {
+            try { _store.Save(_state); } catch { /* choices can be refreshed by the next check */ }
         }
     }
 
@@ -208,6 +255,7 @@ public partial class MainWindow : Window
         BuildStationTabs(station);
         BuildRunChips(project);
         RenderLedgerStation(station);
+        RenderScopePanel();
         RefreshRecentButton();
     }
 
@@ -400,8 +448,11 @@ public partial class MainWindow : Window
 
     private static List<LedgerSheetView> BuildLedgerSheets(ProjectLedger project)
     {
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        List<RunLedger> runs = ScopeFilter.FilterRuns(project.Runs, project, scope);
         var stationNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (RunLedger run in project.Runs)
+        foreach (RunLedger run in runs)
         {
             foreach (string station in run.Stations)
                 if (!string.IsNullOrWhiteSpace(station)) stationNames.Add(station);
@@ -417,9 +468,9 @@ public partial class MainWindow : Window
         foreach (string station in stationNames.OrderBy(s => s, NaturalStringComparer.Instance))
         {
             var builders = new Dictionary<string, LedgerRowBuilder>(StringComparer.Ordinal);
-            for (int runIndex = 0; runIndex < project.Runs.Count; runIndex++)
+            for (int runIndex = 0; runIndex < runs.Count; runIndex++)
             {
-                foreach ((string cellKey, int count) in project.Runs[runIndex].Counts)
+                foreach ((string cellKey, int count) in runs[runIndex].Counts)
                 {
                     string[] parts = cellKey.Split('\u001F');
                     if (parts.Length != 4 ||
@@ -435,7 +486,7 @@ public partial class MainWindow : Window
                             Robot = parts[1],
                             ModelKey = parts[2],
                             Lane = lane,
-                            Cells = new int?[project.Runs.Count]
+                            Cells = new int?[runs.Count]
                         };
                         builders[rowKey] = builder;
                     }
@@ -506,10 +557,10 @@ public partial class MainWindow : Window
             {
                 if (_isBusy) BusyDetail.Text = message;
             });
-            var stageProgress = new Progress<string>(stageId =>
+            var stageProgress = new Progress<WorkflowSignal>(signal =>
             {
                 if (!_isBusy) return;
-                _workflow.Enter(stageId);
+                _workflow.Enter(signal.StepId, signal.Detail);
                 RenderWorkflowPanel();
             });
             CheckOutcome outcome = await Task.Run(() => _service.Run(inputPath, options, progress, default, stageProgress));
@@ -575,6 +626,219 @@ public partial class MainWindow : Window
     private static SolidColorBrush WorkflowBrush(string hex) =>
         (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
 
+    private void RenderScopePanel()
+    {
+        if (ScopeModelsPanel is null) return;
+        ScopeModelsPanel.Children.Clear();
+        if (_selectedProject is null || _selectedProject.Models.Count == 0)
+        {
+            ScopeSummaryText.Text = "尚未选择工程";
+            ScopeResetButton.IsEnabled = false;
+            ScopeModelsPanel.Children.Add(new TextBlock
+            {
+                Text = "完成一次核对的工程后，这里会列出实际发现的主车型与 Config 开关。所有项默认启用，由工程师按现场情况手动关闭。",
+                FontSize = 12,
+                Foreground = WorkflowBrush("#7A9091"),
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 19
+            });
+            return;
+        }
+
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        List<ModelGroupLedger> models = project.Models
+            .OrderBy(m => m.MainCase, NaturalStringComparer.Instance)
+            .ThenBy(m => m.DisplayName, NaturalStringComparer.Instance).ToList();
+        int enabledModels = models.Count(m => scope.IsModelEnabled(m.Key));
+        int totalConfigs = models.Sum(m => m.Configs.Count);
+        int enabledConfigs = models.Sum(m =>
+            m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
+        ScopeSummaryText.Text =
+            $"{project.LineName} · 主车型 {enabledModels}/{models.Count} · Config {enabledConfigs}/{totalConfigs} 已启用";
+        ScopeResetButton.IsEnabled = !_isBusy &&
+                                     (scope.DisabledModels.Count > 0 || scope.DisabledConfigs.Count > 0);
+
+        foreach (ModelGroupLedger model in models)
+        {
+            bool modelEnabled = scope.IsModelEnabled(model.Key);
+            var card = new Border
+            {
+                Background = WorkflowBrush(modelEnabled ? "#F8FAF6" : "#F8F7F3"),
+                BorderBrush = WorkflowBrush(modelEnabled ? "#DDE7DF" : "#E7E4DC"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(13),
+                Padding = new Thickness(8, 8, 8, 5),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            var stack = new StackPanel();
+            var modelCheck = new CheckBox
+            {
+                Content = model.DisplayName,
+                IsChecked = modelEnabled,
+                Style = (Style)FindResource("ModelScopeCheckStyle"),
+                Tag = model.Key,
+                IsEnabled = !_isBusy,
+                ToolTip = modelEnabled
+                    ? "主车型开关：开启。点击关闭后，下一次核对该主车型全部 Config 不写入。"
+                    : "主车型开关：已关闭。点击开启。"
+            };
+            modelCheck.Click += ScopeModelToggle_Click;
+            stack.Children.Add(modelCheck);
+
+            int configsOn = model.Configs.Count(c => scope.IsConfigEnabled(model.Key, c.RawKey));
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"Config · {configsOn}/{model.Configs.Count} 启用",
+                FontSize = 10.5,
+                Foreground = WorkflowBrush("#819594"),
+                Margin = new Thickness(3, 0, 0, 4)
+            });
+            var configWrap = new WrapPanel();
+            foreach (ConfigLaneLedger config in model.Configs)
+            {
+                bool configEnabled = scope.IsConfigEnabled(model.Key, config.RawKey);
+                var chip = new CheckBox
+                {
+                    Content = $"Config {config.RawKey}",
+                    IsChecked = configEnabled,
+                    Style = (Style)FindResource("ConfigScopeCheckStyle"),
+                    Tag = model.Key + "\u001F" + config.RawKey,
+                    IsEnabled = !_isBusy && modelEnabled,
+                    ToolTip = $"主车型 {model.DisplayName} 的 Config {config.RawKey} 开关"
+                };
+                chip.Click += ScopeConfigToggle_Click;
+                configWrap.Children.Add(chip);
+            }
+            stack.Children.Add(configWrap);
+            card.Child = stack;
+            ScopeModelsPanel.Children.Add(card);
+        }
+    }
+
+    private void ScopeModelToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not CheckBox { Tag: string modelKey } check)
+            return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        bool enable = check.IsChecked == true;
+        bool wasDisabled = scope.DisabledModels.Contains(modelKey, StringComparer.Ordinal);
+        if (enable && wasDisabled) scope.DisabledModels.RemoveAll(x => x == modelKey);
+        if (!enable && !wasDisabled) scope.DisabledModels.Add(modelKey);
+        if (!HasAnyEnabledRows(project, scope))
+        {
+            if (enable && wasDisabled) scope.DisabledModels.Add(modelKey);
+            if (!enable && !wasDisabled) scope.DisabledModels.RemoveAll(x => x == modelKey);
+            MessageBox.Show(this, "至少需要保留一个有台账数据的主车型 / Config 处于启用状态。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+        if (!TryPersistScope(project, enable
+                ? () => { if (!scope.DisabledModels.Contains(modelKey, StringComparer.Ordinal)) scope.DisabledModels.Add(modelKey); }
+                : () => scope.DisabledModels.RemoveAll(x => x == modelKey)))
+            return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeConfigToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not CheckBox { Tag: string tag } check)
+            return;
+        string[] parts = tag.Split('\u001F');
+        if (parts.Length != 2) return;
+        string modelKey = parts[0], rawConfig = parts[1];
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        if (!scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? disabled))
+        {
+            disabled = [];
+            scope.DisabledConfigs[modelKey] = disabled;
+        }
+        bool enable = check.IsChecked == true;
+        bool wasDisabled = disabled.Contains(rawConfig, StringComparer.Ordinal);
+        if (enable && wasDisabled) disabled.RemoveAll(x => x == rawConfig);
+        if (!enable && !wasDisabled) disabled.Add(rawConfig);
+        if (disabled.Count == 0) scope.DisabledConfigs.Remove(modelKey);
+        if (!HasAnyEnabledRows(project, scope))
+        {
+            if (enable && wasDisabled)
+            {
+                if (!scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) scope.DisabledConfigs[modelKey] = d = [];
+                d.Add(rawConfig);
+            }
+            if (!enable && !wasDisabled)
+            {
+                if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) d.RemoveAll(x => x == rawConfig);
+            }
+            MessageBox.Show(this, "至少需要保留一个有台账数据的主车型 / Config 处于启用状态。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+        if (!TryPersistScope(project, enable
+                ? () => { if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d) && !d.Contains(rawConfig)) d.Add(rawConfig); }
+                : () => { if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) d.RemoveAll(x => x == rawConfig); }))
+            return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        List<string> oldModels = [.. scope.DisabledModels];
+        var oldConfigs = scope.DisabledConfigs.ToDictionary(p => p.Key, p => p.Value.ToList());
+        scope.DisabledModels.Clear();
+        scope.DisabledConfigs.Clear();
+        if (!TryPersistScope(project, () =>
+            {
+                scope.DisabledModels = oldModels;
+                scope.DisabledConfigs = oldConfigs;
+            }))
+            return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private bool TryPersistScope(ProjectLedger project, Action undo)
+    {
+        try
+        {
+            project.Scope.Normalize();
+            _store.Save(_state);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            undo();
+            RenderScopePanel();
+            MessageBox.Show(this, "核对范围开关未能保存：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+    }
+
+    private static bool HasAnyEnabledRows(ProjectLedger project, ProjectScopeSettings scope)
+    {
+        return ScopeFilter.FilterRuns(project.Runs, project, scope).Any(r => r.Counts.Count > 0);
+    }
+
+    private void RefreshLedgerAfterScopeChange()
+    {
+        if (_selectedProject is null) return;
+        CheckOutcome? outcome = _lastOutcome is not null &&
+                                _selectedProject.Runs.Any(r =>
+                                    string.Equals(r.OutputPath, _lastOutcome.WorkbookPath, StringComparison.OrdinalIgnoreCase))
+            ? _lastOutcome
+            : null;
+        ShowLedger(_selectedProject, outcome, _selectedStation);
+    }
+
     private void RenderWorkflowPanel()
     {
         if (WorkflowStepsPanel is null) return;
@@ -609,8 +873,15 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (history.Count > 7) history = history.GetRange(history.Count - 6, 6);
-            WorkflowHistoryText.Text = "状态轨迹：" + string.Join(" → ", history);
+            string prefix = "状态轨迹：";
+            if (history.Count > 6)
+            {
+                history = history.GetRange(history.Count - 5, 5);
+                prefix = "最近状态：… → ";
+            }
+            WorkflowHistoryText.Text = prefix + string.Join(" → ", history);
+            WorkflowHistoryText.ToolTip = "完整状态转换：" + string.Join(" → ",
+                snapshot.History.Select(id => id == "error" ? "失败" : labels.GetValueOrDefault(id, id)));
         }
 
         WorkflowStepsPanel.Children.Clear();
@@ -652,7 +923,7 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(13),
             Padding = new Thickness(8, 6, 8, 6),
             Margin = new Thickness(0, 0, 0, 1),
-            ToolTip = step.Description
+            ToolTip = step.Description + "\n\n" + step.Detail
         };
         var layout = new Grid();
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
@@ -721,7 +992,7 @@ public partial class MainWindow : Window
         textPanel.Children.Add(heading);
         textPanel.Children.Add(new TextBlock
         {
-            Text = step.Description,
+            Text = step.Detail,
             FontSize = 10.8,
             Foreground = WorkflowBrush(descriptionInk),
             TextWrapping = TextWrapping.Wrap,

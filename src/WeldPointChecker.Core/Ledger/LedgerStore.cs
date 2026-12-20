@@ -36,6 +36,11 @@ public sealed class LedgerStore(string statePath)
                 return new LedgerState();
             }
             state.Projects ??= [];
+            foreach (ProjectLedger project in state.Projects)
+            {
+                project.Scope ??= new ProjectScopeSettings();
+                project.Scope.Normalize();
+            }
             state.LastWorkbookPath = string.IsNullOrWhiteSpace(state.LastWorkbookPath)
                 ? null
                 : state.LastWorkbookPath;
