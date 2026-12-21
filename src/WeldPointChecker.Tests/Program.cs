@@ -270,6 +270,46 @@ internal static class Program
         AssertTrue(thirdFe020.MergedRanges.Contains("D1:F1"), "three-run date header merge");
         AssertTrue(third.PreviewRows.Single(r => r.Station == "FE020" && r.Robot == "FE020_R01" && r.Config == 52).Count == 9,
             "preview reflects current run, not history");
+
+        // A Config that disappears from a later JBI version must remain as a historical-only
+        // row: the old columns keep their counts and only the newest column is empty.
+        string historyProject = CreateSyntheticProject(
+            Path.Combine(scope.Path, "history"), ("FE020_R01", false));
+        string historyOut = Path.Combine(scope.Path, "history-out");
+        string historyState = Path.Combine(scope.Path, "history-state.json");
+        var historyTimes = new Queue<DateTimeOffset>(
+        [
+            Offset(2026, 12, 20, 8, 0, 1), Offset(2026, 12, 20, 8, 0, 2)
+        ]);
+        var historyService = new CheckService(() => historyTimes.Dequeue());
+        var historyOptions = new CheckOptions
+        {
+            OutputDirectory = historyOut, StatePath = historyState, LineName = "历史保留"
+        };
+        CheckOutcome historyFirst = historyService.Run(historyProject, historyOptions);
+        XlsxSheet historyFirstSheet = XlsxReader.Read(historyFirst.WorkbookPath).FindSheet("FE020")!;
+        AssertTrue(historyFirstSheet.Cells.Values.Contains("62"), "first run has Config 62");
+
+        string phevProgram = Path.Combine(historyProject, "FE020_R01", "T1TP-PHEV-L-R.JBI");
+        string phevText = JbiParser.ReadText(phevProgram);
+        const string phevCall = "CALL JOB:SPOT_T1TP_UB10_R01_PHEV";
+        AssertTrue(phevText.Contains(phevCall, StringComparison.Ordinal), "fixture contains the PHEV call");
+        File.WriteAllText(phevProgram, phevText.Replace(phevCall, "COMM " + phevCall, StringComparison.Ordinal),
+            Encoding.GetEncoding(936));
+
+        CheckOutcome historySecond = historyService.Run(historyProject, historyOptions);
+        AssertTrue(historySecond.PreviewRows.All(r => r.Config is not (62 or 63)),
+            "removed Configs are no longer current rows");
+        XlsxSnapshot historyBook = XlsxReader.Read(historySecond.WorkbookPath);
+        XlsxSheet historySheet = historyBook.FindSheet("FE020")!;
+        int row62 = historySheet.Cells
+            .Where(kv => kv.Value == "62" && ParseCellReference(kv.Key).Column == 3)
+            .Select(kv => ParseCellReference(kv.Key).Row)
+            .Single();
+        AssertTrue(historySheet.Get($"D{row62}") is not null, "old count is kept for removed Config 62");
+        AssertTrue(historySheet.Get($"E{row62}") is null, "newest column stays empty for removed Config 62");
+        AssertEqual(2, historySecond.Statistics.HistoricalOnlyRowCount, "two removed Configs remain historical rows");
+        AssertTrue(historySheet.Cells.Values.Contains("63"), "Config 63 historical row is also kept");
     }
 
     private static void TestUbConventions()
@@ -387,6 +427,24 @@ internal static class Program
         AssertEqual(WorkflowDefaults.DescriptionOf(WorkflowStepIds.SwitchCases),
             upgradedDescription.Steps.First(s => s.Id == WorkflowStepIds.SwitchCases).Description,
             "untouched old I001/I003 step description is upgraded to the generic variable wording");
+
+        WorkflowDefinition oldCountWording = WorkflowDefinition.CreateDefault();
+        WorkflowStepDefinition oldSpot = oldCountWording.Steps.First(s => s.Id == WorkflowStepIds.SpotCount);
+        oldSpot.Label = "统计 SVSPOTMOV";
+        oldSpot.Description = "按焊接程序累计 SVSPOTMOV 数量";
+        oldCountWording.Steps.First(s => s.Id == WorkflowStepIds.WeldProgram).Description =
+            "识别含 SVSPOTMOV 的焊接程序";
+        new WorkflowStore(workflowPath).Save(oldCountWording);
+        WorkflowDefinition upgradedCount = new WorkflowStore(workflowPath).Load();
+        AssertEqual(WorkflowDefaults.LabelOf(WorkflowStepIds.SpotCount),
+            upgradedCount.Steps.First(s => s.Id == WorkflowStepIds.SpotCount).Label,
+            "old SVSPOTMOV default step label is upgraded to the configurable count instruction wording");
+        AssertEqual(WorkflowDefaults.DescriptionOf(WorkflowStepIds.SpotCount),
+            upgradedCount.Steps.First(s => s.Id == WorkflowStepIds.SpotCount).Description,
+            "old SVSPOTMOV step descriptions are upgraded");
+        AssertEqual(WorkflowDefaults.DescriptionOf(WorkflowStepIds.WeldProgram),
+            upgradedCount.Steps.First(s => s.Id == WorkflowStepIds.WeldProgram).Description,
+            "old weld-program description mentions the configured count instructions");
 
         // The real checker must emit the running states in the same order the UI animates.
         string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
@@ -630,6 +688,39 @@ internal static class Program
             "auto-derived model name replaced by neutral program number");
         AssertEqual(8, migratedFromV3.Projects.Single().Models.First(m => m.MainCase == "1").Configs.Count,
             "v3 migration ends with the eight default bit-address Configs");
+
+        // A manual Config list must not be repopulated when the automatic main-program refresh
+        // discovers models that were removed from the stored list.
+        string manualOut = Path.Combine(scope.Path, "out-manual");
+        string manualStatePath = Path.Combine(scope.Path, "manual-state.json");
+        var manualTimes = new Queue<DateTimeOffset>(
+        [
+            Offset(2026, 12, 20, 12, 0, 1), Offset(2026, 12, 20, 12, 0, 2)
+        ]);
+        var manualService = new CheckService(() => manualTimes.Dequeue());
+        var manualOptions = new CheckOptions
+        {
+            OutputDirectory = manualOut, StatePath = manualStatePath, LineName = "机舱PLC18"
+        };
+        manualService.Run(project, manualOptions);
+        var manualStore = new LedgerStore(manualStatePath);
+        LedgerState manualState = manualStore.Load();
+        ProjectLedger manualProject = manualState.Projects.Single();
+        manualProject.Scope.MainProgramsManual = false;
+        manualProject.Scope.ConfigsManual = true;
+        manualProject.Models.RemoveAll(m => m.MainCase != "4");
+        manualProject.Models.Single().Configs =
+        [
+            new ConfigLaneLedger { RawKey = "1", Lane = 1 },
+            new ConfigLaneLedger { RawKey = "40", Lane = 40 }
+        ];
+        manualStore.Save(manualState);
+        CheckOutcome manualOutcome = manualService.Run(project, manualOptions);
+        AssertTrue(manualOutcome.PreviewRows.All(r => r.Model == "主程序 4" && r.Config is 1 or 40),
+            "automatic main-program refresh does not add Configs behind a manual Config list");
+        AssertTrue(manualStore.Load().Projects.Single().Models
+                .Where(m => m.MainCase != "4").All(m => m.Configs.Count == 0),
+            "newly rediscovered main programs keep an empty manual Config list");
     }
     private static void TestScopeVariables()
     {
@@ -813,6 +904,24 @@ internal static class Program
         AssertEqual("I001=7", string.Join(";", dialect.Calls[0].Decisions), "renamed switch/case decision");
         AssertEqual("OTHER.JBI", dialect.Calls[1].JobName, "renamed default branch call");
         AssertEqual(0, dialect.Calls[1].Decisions.Count, "renamed default clears the CASE value");
+
+        // The main-program catalogue must use the same configured keywords as the tracer.
+        string dialectRoot = Path.Combine(scope.Path, "Robot", "WX20_R01");
+        Directory.CreateDirectory(dialectRoot);
+        File.WriteAllText(Path.Combine(dialectRoot, "MAIN.JBI"),
+            string.Join("\r\n",
+            [
+                "SELECT I001",
+                "  WHEN 7",
+                "    DO JOB:P07_DIALECT",
+                "ENDSELECT"
+            ]), Encoding.ASCII);
+        File.WriteAllText(Path.Combine(dialectRoot, "P07_DIALECT.JBI"), "NOP\r\n", Encoding.ASCII);
+        ProjectAnalysis dialectAnalysis = new ProjectAnalyzer().Analyze(
+            dialectRoot, rulesSelector: _ => dialectRules);
+        AssertSequence(["7"], dialectAnalysis.ModelCatalog.Select(c => c.MainCase).ToArray());
+        AssertEqual(0, new ProjectAnalyzer().Analyze(dialectRoot).ModelCatalog.Count,
+            "default keywords do not discover the renamed dialect");
 
         // Normalization is defensive: invalid tokens fall back, duplicates collapse.
         StaticAnalysisRules normalized = new StaticAnalysisRules

@@ -25,8 +25,9 @@ public sealed class ProjectLedger
 }
 
 /// <summary>
-/// Per-project, engineer-controlled scope switches. Config membership is maintained by the
-/// engineer on <see cref="ModelGroupLedger.Configs"/> and is never auto-populated. Lists here
+/// Per-project scope switches and analysis settings. <see cref="ModelGroupLedger.Configs"/>
+/// is filled from the real project while <see cref="ConfigsManual"/> is false (retaining
+/// historical-only lanes), and is engineer-maintained after a manual add/delete. Lists here
 /// store only keys explicitly switched off.
 /// </summary>
 public sealed class ProjectScopeSettings

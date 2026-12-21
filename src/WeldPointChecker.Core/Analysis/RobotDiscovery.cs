@@ -140,9 +140,8 @@ public class WeldInputException : Exception
 }
 
 /// <summary>
-/// The project was analysed and its main programs were saved, but the engineer has not yet
-/// added/enabled a Config that matches any welding row. The UI uses this to open the
-/// manual Config editor instead of a dead-end error.
+/// The project was analysed and its main programs were saved, but no enabled Config matches
+/// any welding row. The UI uses this to open the Config editor instead of a dead-end error.
 /// </summary>
 public sealed class ScopeConfigurationException : WeldInputException
 {

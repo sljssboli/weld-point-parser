@@ -118,7 +118,7 @@ public sealed class CheckService
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.Scope, DescribeScope(project, scope)));
         if (!scopedAnalysis.AllRows.Any())
         {
-            // Keep the discovered main programs so the UI can show the manual Config editor
+            // Keep the discovered main programs so the UI can show the Config editor
             // even though no workbook exists yet.
             state.OutputDirectory = outputDirectory;
             store.Save(state);

@@ -354,7 +354,7 @@
                                         <TextBlock Text="追踪 SWITCH / CASE 分支" FontSize="11.5" Foreground="#385B5D"/>
                                     </Border>
                                     <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
-                                        <TextBlock Text="SVSPOTMOV 焊点计数" FontSize="11.5" Foreground="#385B5D"/>
+                                        <TextBlock Text="焊点计数指令可配置" FontSize="11.5" Foreground="#385B5D"/>
                                     </Border>
                                     <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
                                         <TextBlock Text="追加日期核对列" FontSize="11.5" Foreground="#385B5D"/>

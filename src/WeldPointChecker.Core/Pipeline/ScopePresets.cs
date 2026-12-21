@@ -70,6 +70,7 @@ public static class ScopePresets
     public static void AutoFillFromAnalysis(ProjectLedger project, ProjectAnalysis analysis)
     {
         ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        Dictionary<string, SortedSet<int>> historicalLanes = CollectHistoricalLanes(project);
 
         if (!scope.MainProgramsManual && analysis.ModelCatalog.Count > 0)
         {
@@ -92,8 +93,18 @@ public static class ScopePresets
                     model.Name = candidate.ModelName;
                     model.NormalizeLabel();
                 }
-                if (model.Configs.Count == 0) ApplyDefaultConfigs(model);
                 models.Add(model);
+            }
+
+            // The automatic main-program list follows the current MAIN catalogue, but a main
+            // program that already produced ledger rows must stay visible so its historical
+            // columns are never dropped. Candidates that never had any rows remain empty.
+            foreach (KeyValuePair<string, ModelGroupLedger> pair in existing)
+            {
+                if (models.Any(m => string.Equals(m.Key, pair.Key, StringComparison.Ordinal))) continue;
+                if (!historicalLanes.ContainsKey(pair.Key)) continue;
+                pair.Value.NormalizeLabel();
+                models.Add(pair.Value);
             }
             project.Models = models;
         }
@@ -102,7 +113,7 @@ public static class ScopePresets
         {
             foreach (ModelGroupLedger model in project.Models)
             {
-                List<int> actual = analysis.AllRows
+                var lanes = new SortedSet<int>(analysis.AllRows
                     .Where(row => string.Equals(row.ModelKey, model.Key, StringComparison.Ordinal))
                     .Select(row => int.TryParse(row.RawConfigKey, NumberStyles.Integer,
                         CultureInfo.InvariantCulture, out int value) && IsByteValue(value)
@@ -111,11 +122,14 @@ public static class ScopePresets
                     .Where(value => value.HasValue)
                     .Select(value => value!.Value)
                     .Distinct()
-                    .OrderBy(value => value)
-                    .ToList();
-                if (actual.Count > 0)
+                    .ToList());
+                // Configs that only exist in saved runs are kept as historical-only rows (the
+                // current date column stays empty); "current" Configs alone must not erase history.
+                if (historicalLanes.TryGetValue(model.Key, out SortedSet<int>? history))
+                    lanes.UnionWith(history);
+                if (lanes.Count > 0)
                 {
-                    model.Configs = actual
+                    model.Configs = lanes
                         .Select(value => new ConfigLaneLedger
                         {
                             RawKey = value.ToString(CultureInfo.InvariantCulture),
@@ -149,6 +163,30 @@ public static class ScopePresets
             disabled.RemoveAll(raw => model.FindConfig(raw) is null);
             if (disabled.Count == 0) scope.DisabledConfigs.Remove(modelKey);
         }
+    }
+
+    private static Dictionary<string, SortedSet<int>> CollectHistoricalLanes(ProjectLedger project)
+    {
+        var result = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
+        foreach (RunLedger run in project.Runs ?? [])
+        {
+            if (run.Counts is null) continue;
+            foreach (string cellKey in run.Counts.Keys)
+            {
+                string[] parts = cellKey.Split('\u001F');
+                if (parts.Length != 4) continue;
+                if (!int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture,
+                        out int lane) || !IsByteValue(lane))
+                    continue;
+                if (!result.TryGetValue(parts[2], out SortedSet<int>? lanes))
+                {
+                    lanes = [];
+                    result[parts[2]] = lanes;
+                }
+                lanes.Add(lane);
+            }
+        }
+        return result;
     }
 
     public static void ApplyDefaultConfigs(ModelGroupLedger model)

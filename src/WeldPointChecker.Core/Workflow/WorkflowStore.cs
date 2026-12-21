@@ -102,13 +102,18 @@ public sealed class WorkflowStore(string workflowPath)
     };
 
     /// <summary>
-    /// v1.6 and earlier hard-coded I001/I003 in two default step descriptions. Upgrade only
-    /// the untouched defaults; descriptions manually edited by the engineer stay intact.
+    /// Old defaults hard-coded the I001/I003 variable names or the SVSPOTMOV count
+    /// instruction. Upgrade only untouched defaults so engineer-edited text stays intact.
     /// </summary>
     private static void UpgradeDefaultDescriptions(WorkflowDefinition definition)
     {
         foreach (WorkflowStepDefinition step in definition.Steps ?? [])
         {
+            if (step.Id == WorkflowStepIds.SpotCount &&
+                string.Equals(step.Label, "统计 SVSPOTMOV", StringComparison.Ordinal))
+            {
+                step.Label = WorkflowDefaults.LabelOf(WorkflowStepIds.SpotCount);
+            }
             if (step.Id == WorkflowStepIds.SwitchCases &&
                 string.Equals(step.Description, "读取 I001 主车型与 I003 Config 分支", StringComparison.Ordinal))
             {
@@ -118,6 +123,16 @@ public sealed class WorkflowStore(string workflowPath)
                      string.Equals(step.Description, "按主车型 / Config 开关筛选本轮范围", StringComparison.Ordinal))
             {
                 step.Description = WorkflowDefaults.DescriptionOf(WorkflowStepIds.Scope);
+            }
+            else if (step.Id == WorkflowStepIds.WeldProgram &&
+                     string.Equals(step.Description, "识别含 SVSPOTMOV 的焊接程序", StringComparison.Ordinal))
+            {
+                step.Description = WorkflowDefaults.DescriptionOf(WorkflowStepIds.WeldProgram);
+            }
+            else if (step.Id == WorkflowStepIds.SpotCount &&
+                     string.Equals(step.Description, "按焊接程序累计 SVSPOTMOV 数量", StringComparison.Ordinal))
+            {
+                step.Description = WorkflowDefaults.DescriptionOf(WorkflowStepIds.SpotCount);
             }
         }
     }

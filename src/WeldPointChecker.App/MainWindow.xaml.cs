@@ -166,8 +166,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The project has been analysed (main programs are known) but no Config is configured
-    /// yet, or the current manual Config list/switch selection yields no ledger rows.
+    /// The project has been analysed (main programs are known) but the current Config list
+    /// and switch selection yields no ledger rows.
     /// Keep the scope editor reachable and offer an explicit re-run instead of a dead end.
     /// </summary>
     private void ShowScopeSetup(ProjectLedger project, string? notice = null)

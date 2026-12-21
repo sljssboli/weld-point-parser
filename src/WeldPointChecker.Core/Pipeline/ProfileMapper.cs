@@ -8,8 +8,9 @@ namespace WeldPointChecker.Core.Pipeline;
 
 /// <summary>
 /// Maintains the project profile and observed main-program groups. The Config variable is
-/// configurable per project (I003 by default); only the engineer's manual Config list is
-/// persisted as active scope. I002 routing choices are deliberately ignored.
+/// configurable per project (I003 by default). The persisted Config list is either filled
+/// from the project or engineer-maintained, and is applied as the active scope. I002 routing
+/// choices are deliberately ignored.
 /// </summary>
 public static class ProfileMapper
 {
@@ -139,8 +140,8 @@ public static class ProfileMapper
                 };
                 project.Models.Add(group);
             }
-            // Config is deliberately never auto-filled: the engineer adds, deletes and toggles
-            // Config numbers explicitly in the scope panel.
+            // Config membership is filled later by ScopePresets.AutoFillFromAnalysis (when the
+            // engineer has not taken it over) or maintained by hand in the scope panel.
             group.NormalizeLabel();
         }
     }

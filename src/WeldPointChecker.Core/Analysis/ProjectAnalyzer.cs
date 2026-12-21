@@ -133,7 +133,7 @@ public sealed class ProjectAnalyzer
 
         progress?.Report(
             $"调用链追踪完成：扫描 {rawRobots.Count} 台机器人，{included.Count} 台形成焊点行，共 {included.Sum(r => r.Rows.Count)} 条配置分支");
-        var catalog = ScopeCatalogScanner.Discover(roots, variables.MainProgramVariable)
+        var catalog = ScopeCatalogScanner.Discover(roots, variables.MainProgramVariable, rules)
             .ToDictionary(c => c.ModelKey, StringComparer.Ordinal);
         foreach (RobotAnalysis robot in included)
         {
@@ -249,8 +249,9 @@ public sealed class ProjectAnalyzer
 
             // Record a welding program as soon as it is reached. Its helper calls (Run_Seg,
             // Coll_Req, …) form a tree with many terminal leaves; recording at every leaf would
-            // count the same SVSPOTMOV block dozens of times. This mirrors upstream trace_weld_jobs,
-            // which emits one result whenever a program with SVSPOTMOV instructions is entered.
+            // count the same count-instruction block dozens of times. This mirrors upstream
+            // trace_weld_jobs, which emits one result whenever a program with count instructions
+            // is entered.
             if (state.Program.SpotCount > 0)
             {
                 ModelInfo hitModel = state.Model ?? DefaultModel;

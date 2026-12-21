@@ -5,10 +5,10 @@ using WeldPointChecker.Core.Ledger;
 namespace WeldPointChecker.Core.Pipeline;
 
 /// <summary>
-/// Applies the per-project engineer switches. A Config participates only when the engineer
-/// has manually added it to its main program and left it enabled. Original ledger runs are
-/// never mutated: a filtered in-memory view is used for composition and display, so deleting
-/// or re-adding a Config never destroys saved history.
+/// Applies the per-project scope and switches. A Config participates only when it is present
+/// in its main program's Config list and left enabled. Original ledger runs are never mutated:
+/// a filtered in-memory view is used for composition and display, so deleting or re-adding a
+/// Config never destroys saved history.
 /// </summary>
 public static class ScopeFilter
 {
@@ -27,7 +27,7 @@ public static class ScopeFilter
         return analysis with { Robots = robots };
     }
 
-    /// <summary>Returns run clones whose Count dictionaries contain only manually added, enabled scopes.</summary>
+    /// <summary>Returns run clones whose Count dictionaries contain only Configs in the active scope.</summary>
     public static List<RunLedger> FilterRuns(
         IEnumerable<RunLedger> runs, ProjectLedger project, ProjectScopeSettings scope)
     {
