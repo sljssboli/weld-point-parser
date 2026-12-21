@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -36,12 +37,13 @@ public partial class MainWindow : Window
     private List<LedgerSheetView> _ledgerSheets = [];
     private bool _isBusy;
     private DateTime _lastDragOverLogUtc = DateTime.MinValue;
+    private TextBlock? _analysisRulesStatusText;
     private const int WmDropFiles = 0x0233;
 
     public MainWindow(LaunchOptions launch)
     {
         InitializeComponent();
-        Title = $"焊点清点台 v{AppInfo.Version} · WeldPointChecker";
+        Title = $"{AppInfo.ProductName} v{AppInfo.Version} · {AppInfo.ProductNameEnglish}";
         _launch = launch;
         string statePath = launch.StatePath ?? LedgerStore.DefaultStatePath;
         _store = new LedgerStore(statePath);
@@ -111,7 +113,18 @@ public partial class MainWindow : Window
             if (!Directory.Exists(source)) continue;
             try
             {
-                foreach (ScopeModelCandidate candidate in ProjectAnalyzer.DiscoverModelCatalog(source))
+                project.Scope ??= new ProjectScopeSettings();
+                project.Scope.Normalize();
+                string sourcePath = Path.GetFullPath(source);
+                if (!string.Equals(project.SourcePath, sourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    project.SourcePath = sourcePath;
+                    changed = true;
+                }
+                if (project.Scope.MainProgramsManual) continue;
+                foreach (ScopeModelCandidate candidate in ProjectAnalyzer.DiscoverModelCatalog(
+                             source, project.Scope.MainProgramVariable,
+                             project.Scope.AnalysisRules.CloneNormalized()))
                 {
                     ModelGroupLedger? group = project.Models.FirstOrDefault(m =>
                         string.Equals(m.Key, candidate.ModelKey, StringComparison.Ordinal));
@@ -145,6 +158,51 @@ public partial class MainWindow : Window
         BusyPanel.Visibility = Visibility.Collapsed;
         ResultPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
+        DropTitle.Text = "把机器人工程拖到这里";
+        DropSubtitle.Text = "松开鼠标即开始核对 · 工程文件夹、ZIP / 7Z / RAR 压缩包均可";
+        ScopeNoticeBorder.Visibility = Visibility.Collapsed;
+        ScopeNoticeText.Text = "";
+        ScopeRunButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// The project has been analysed (main programs are known) but no Config is configured
+    /// yet, or the current manual Config list/switch selection yields no ledger rows.
+    /// Keep the scope editor reachable and offer an explicit re-run instead of a dead end.
+    /// </summary>
+    private void ShowScopeSetup(ProjectLedger project, string? notice = null)
+    {
+        _selectedProject = project;
+        IdlePanel.Visibility = Visibility.Visible;
+        BusyPanel.Visibility = Visibility.Collapsed;
+        ResultPanel.Visibility = Visibility.Collapsed;
+        ErrorPanel.Visibility = Visibility.Collapsed;
+        DropTitle.Text = "请检查 Config 核对范围";
+        DropSubtitle.Text = "默认主程序号 1–16、位地址 Config 1…128；也可按实际工程自动填充，或手动增删后重新核对。";
+        ScopeNoticeText.Text = notice ?? (project.Models.All(m => m.Configs.Count == 0)
+            ? "Config 列表为空。请点「恢复默认范围」或「按工程自动填充」，然后点击「按当前范围核对」。"
+            : project.Runs.Count == 0
+                ? "尚未生成核对表。请在右侧检查范围后，点击「按当前范围核对」。"
+                : "当前范围下没有可显示的台账行。请检查范围，或点「按工程自动填充」后重新核对；历史轮次不会被删除。");
+        ScopeNoticeBorder.Visibility = Visibility.Visible;
+        ScopeRunButton.Visibility = !_isBusy && !string.IsNullOrWhiteSpace(project.SourcePath)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ScopeRunButton.IsEnabled = !_isBusy && !string.IsNullOrWhiteSpace(project.SourcePath);
+        RenderScopePanel();
+        RefreshRecentButton();
+    }
+
+    private async void ScopeRunButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        string? source = _selectedProject.SourcePath;
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            ShowError("当前工程缺少可重新核对的原工程路径。请重新选择工程文件夹或压缩包。");
+            return;
+        }
+        await RunCheckAsync(source);
     }
 
     private void ShowBusy(string inputPath)
@@ -183,7 +241,22 @@ public partial class MainWindow : Window
         var projects = _state.Projects.Where(p => p.Runs.Count > 0).ToList();
         if (projects.Count == 0)
         {
+            ProjectLedger? pending = preferred is { Runs.Count: 0, Models.Count: > 0 }
+                ? preferred
+                : _state.Projects
+                    .Where(p => p.Models.Count > 0 && !string.IsNullOrWhiteSpace(p.SourcePath))
+                    .OrderByDescending(p => p.CreatedAt, StringComparer.Ordinal)
+                    .FirstOrDefault();
+            if (pending is not null)
+            {
+                _workflow.ResetToIdle("等待工程师设置 Config 范围");
+                RenderWorkflowPanel();
+                ShowScopeSetup(pending);
+                return;
+            }
+            _selectedProject = null;
             ShowIdle();
+            RenderScopePanel();
             return;
         }
 
@@ -202,6 +275,20 @@ public partial class MainWindow : Window
     private static bool SamePath(string left, string right) =>
         string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 
+    private static bool SameSourcePath(string? left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private void ShowLedger(ProjectLedger project, CheckOutcome? outcome, string? requestedStation)
     {
         if (outcome is not null && !project.Runs.Any(r => SamePath(r.OutputPath, outcome.WorkbookPath)))
@@ -210,7 +297,9 @@ public partial class MainWindow : Window
         _ledgerSheets = BuildLedgerSheets(project);
         if (_ledgerSheets.Count == 0 || project.Runs.Count == 0)
         {
-            ShowIdle();
+            ShowScopeSetup(project, project.Runs.Count == 0 || project.Models.All(m => m.Configs.Count == 0)
+                ? null
+                : "当前已添加/启用的 Config 与已保存台账没有匹配行。请检查 Config 编号和开关，再点击「按当前范围核对」。");
             return;
         }
 
@@ -579,6 +668,18 @@ public partial class MainWindow : Window
                 RenderWorkflowPanel();
             }
         }
+        catch (ScopeConfigurationException ex)
+        {
+            _workflow.ResetToIdle("等待工程师设置 Config 范围");
+            RenderWorkflowPanel();
+            _state = _store.Load();
+            ProjectLedger? setup = _state.Projects
+                .Where(p => SameSourcePath(p.SourcePath, inputPath))
+                .OrderByDescending(p => p.CreatedAt, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (setup is not null) ShowScopeSetup(setup, ex.Message);
+            else ShowError(ex.Message);
+        }
         catch (WeldInputException ex)
         {
             _workflow.Fail(ex.Message);
@@ -623,6 +724,17 @@ public partial class MainWindow : Window
     private static SolidColorBrush WorkflowBrush(string hex) =>
         (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
 
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (T descendant in FindVisualChildren<T>(child)) yield return descendant;
+        }
+    }
+
     private void RenderScopePanel()
     {
         if (ScopeModelsPanel is null) return;
@@ -630,10 +742,22 @@ public partial class MainWindow : Window
         if (_selectedProject is null || _selectedProject.Models.Count == 0)
         {
             ScopeSummaryText.Text = "尚未选择工程";
+            MainProgramVariableBox.Text = ScopeVariableNames.DefaultMainProgramVariable;
+            ConfigVariableBox.Text = ScopeVariableNames.DefaultConfigVariable;
+            MainProgramVariableBox.IsEnabled = false;
+            ConfigVariableBox.IsEnabled = false;
+            ScopeVariableStatusText.Text =
+                $"默认变量：{ScopeVariableNames.DefaultMainProgramVariable} / {ScopeVariableNames.DefaultConfigVariable}；选择工程后可修改。";
+            RenderStaticAnalysisRules(StaticAnalysisRules.Default, editable: false);
+            ScopePresetStatusText.Text =
+                "默认主程序号 1–16（byte，0–255）；每个默认 Config 为位地址 1、2、4、8、16、32、64、128。选择工程后优先按实际工程自动填充。";
             ScopeResetButton.IsEnabled = false;
+            ScopeDefaultsButton.IsEnabled = false;
+            ScopeAutoFillButton.IsEnabled = false;
+            ScopeRerunButton.IsEnabled = false;
             ScopeModelsPanel.Children.Add(new TextBlock
             {
-                Text = "完成一次核对的工程后，这里会列出实际发现的主车型与 Config 开关。所有项默认启用，由工程师按现场情况手动关闭。",
+                Text = "未设置主程序号 / Config 时，先使用默认预设；工程分析后按实际工程发现的主程序号与 Config 值自动反向填充。工程师可继续手动增删、启用或停用，手动修改后不再自动覆盖对应列表。",
                 FontSize = 12,
                 Foreground = WorkflowBrush("#7A9091"),
                 TextWrapping = TextWrapping.Wrap,
@@ -645,6 +769,18 @@ public partial class MainWindow : Window
         ProjectLedger project = _selectedProject;
         ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
         scope.Normalize();
+        MainProgramVariableBox.Text = scope.MainProgramVariable;
+        ConfigVariableBox.Text = scope.ConfigVariable;
+        MainProgramVariableBox.IsEnabled = !_isBusy;
+        ConfigVariableBox.IsEnabled = !_isBusy;
+        bool usesDefaults =
+            string.Equals(scope.MainProgramVariable, ScopeVariableNames.DefaultMainProgramVariable, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(scope.ConfigVariable, ScopeVariableNames.DefaultConfigVariable, StringComparison.OrdinalIgnoreCase);
+        ScopeVariableStatusText.Text = usesDefaults
+            ? $"默认变量：{ScopeVariableNames.DefaultMainProgramVariable} / {ScopeVariableNames.DefaultConfigVariable}。修改后重新核对生效。"
+            : $"当前变量：{scope.MainProgramVariable} / {scope.ConfigVariable}。修改后重新核对生效。";
+        RenderStaticAnalysisRules(scope.AnalysisRules, editable: !_isBusy);
+        ScopeRerunButton.IsEnabled = !_isBusy && !string.IsNullOrWhiteSpace(project.SourcePath);
         List<ModelGroupLedger> models = project.Models
             .OrderBy(m => m.MainCase, NaturalStringComparer.Instance)
             .ThenBy(m => m.DisplayName, NaturalStringComparer.Instance).ToList();
@@ -654,8 +790,17 @@ public partial class MainWindow : Window
             m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
         ScopeSummaryText.Text =
             $"{project.LineName} · 主程序号 {enabledModels}/{models.Count} · Config {enabledConfigs}/{totalConfigs} 已启用";
+        string mainSource = scope.MainProgramsManual ? "手动" : "自动";
+        string configSource = scope.ConfigsManual ? "手动" : "自动";
+        ScopePresetStatusText.Text =
+            $"范围来源：主程序号·{mainSource}，Config·{configSource}（byte，0–255）。" +
+            "自动列表在每次核对前按实际工程反向填充；手动列表只保留你填写/删除后的结果。" +
+            "默认：主程序号 1–16，Config 位地址 1、2、4、8、16、32、64、128。";
         ScopeResetButton.IsEnabled = !_isBusy &&
-                                     (scope.DisabledModels.Count > 0 || scope.DisabledConfigs.Count > 0);
+                                     (scope.DisabledModels.Count > 0 ||
+                                      scope.DisabledConfigs.Values.Any(list => list.Count > 0));
+        ScopeDefaultsButton.IsEnabled = !_isBusy;
+        ScopeAutoFillButton.IsEnabled = !_isBusy;
 
         foreach (ModelGroupLedger model in models)
         {
@@ -678,11 +823,27 @@ public partial class MainWindow : Window
                 Tag = model.Key,
                 IsEnabled = !_isBusy,
                 ToolTip = modelEnabled
-                    ? "主程序号开关：开启。点击关闭后，下一次核对该主程序号全部 Config 不写入。"
+                    ? "主程序号开关：开启。点击关闭后，该主程序号下全部 Config 不参与核对（不会删除已添加的 Config）。"
                     : "主程序号开关：已关闭。点击开启。"
             };
             modelCheck.Click += ScopeModelToggle_Click;
-            stack.Children.Add(modelCheck);
+            var modelHeader = new DockPanel { LastChildFill = true };
+            var removeModelButton = new Button
+            {
+                Content = "×",
+                Style = (Style)FindResource("ConfigRemoveButtonStyle"),
+                Tag = model.Key,
+                IsEnabled = !_isBusy,
+                Width = 18,
+                Height = 18,
+                Margin = new Thickness(5, 0, 0, 0),
+                ToolTip = $"删除主程序号 {model.MainCase} 及其 Config 范围设置（历史轮次保留）。"
+            };
+            removeModelButton.Click += ScopeModelDelete_Click;
+            DockPanel.SetDock(removeModelButton, Dock.Right);
+            modelHeader.Children.Add(removeModelButton);
+            modelHeader.Children.Add(modelCheck);
+            stack.Children.Add(modelHeader);
 
             var codeRow = new DockPanel { Margin = new Thickness(3, 2, 3, 5), LastChildFill = true };
             codeRow.Children.Add(new TextBlock
@@ -713,33 +874,633 @@ public partial class MainWindow : Window
             stack.Children.Add(codeRow);
 
             int configsOn = model.Configs.Count(c => scope.IsConfigEnabled(model.Key, c.RawKey));
-            stack.Children.Add(new TextBlock
+            string lastRunHint = "";
+            if (project.Runs.Count > 0)
             {
-                Text = model.Configs.Count == 0 ? "Config：未用到" : $"Config · {configsOn}/{model.Configs.Count} 启用",
+                var modelRows = project.Runs[^1].Counts.Keys
+                    .Select(key => key.Split('\u001F'))
+                    .Where(parts => parts.Length == 4 &&
+                                    string.Equals(parts[2], model.Key, StringComparison.Ordinal))
+                    .ToList();
+                if (modelRows.Count > 0)
+                {
+                    string[] robots = modelRows.Select(parts => parts[1])
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(name => name, NaturalStringComparer.Instance)
+                        .ToArray();
+                    string robotDetail = robots.Length <= 3 ? $"（{string.Join("、", robots)}）" : "";
+                    lastRunHint = $" · 最近核对 {modelRows.Count} 行 / {robots.Length} 台{robotDetail}";
+                }
+                else
+                {
+                    lastRunHint = " · 最近核对 0 行";
+                }
+            }
+            var configSummary = new TextBlock
+            {
+                Text = model.Configs.Count == 0
+                    ? "Config · 无实际配置，不进入台账"
+                    : $"Config · {configsOn}/{model.Configs.Count} 启用{lastRunHint}",
                 FontSize = 10.5,
                 Foreground = WorkflowBrush("#819594"),
-                Margin = new Thickness(3, 0, 0, 4)
-            });
-            var configWrap = new WrapPanel();
+                Margin = new Thickness(3, 0, 0, 4),
+                TextWrapping = TextWrapping.Wrap,
+                ToolTip = "“最近核对”是本工程最新一轮全部工位/机器人的实际台账行数；某个主程序号只在有对应行的机器人工作表中出现。"
+            };
+            stack.Children.Add(configSummary);
+            var configWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
             foreach (ConfigLaneLedger config in model.Configs)
             {
                 bool configEnabled = scope.IsConfigEnabled(model.Key, config.RawKey);
+                string configTag = model.Key + "\u001F" + config.RawKey;
+                var chipBorder = new Border
+                {
+                    Background = WorkflowBrush(configEnabled ? "#E5F3EB" : "#F5F7F3"),
+                    BorderBrush = WorkflowBrush(configEnabled ? "#A9D4BF" : "#DCE5DE"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(6, 3, 3, 3),
+                    Margin = new Thickness(0, 0, 4, 3),
+                    Opacity = modelEnabled ? 1 : 0.5
+                };
+                var chipRow = new StackPanel { Orientation = Orientation.Horizontal };
                 var chip = new CheckBox
                 {
                     Content = $"Config {config.RawKey}",
                     IsChecked = configEnabled,
                     Style = (Style)FindResource("ConfigScopeCheckStyle"),
-                    Tag = model.Key + "\u001F" + config.RawKey,
+                    Tag = configTag,
                     IsEnabled = !_isBusy && modelEnabled,
-                    ToolTip = $"主程序号 {model.MainCase} 的 Config {config.RawKey} 开关"
+                    ToolTip = configEnabled
+                        ? $"主程序号 {model.MainCase} 的 Config {config.RawKey}：已启用。点击停用。"
+                        : $"主程序号 {model.MainCase} 的 Config {config.RawKey}：已停用。点击启用。"
                 };
                 chip.Click += ScopeConfigToggle_Click;
-                configWrap.Children.Add(chip);
+                chipRow.Children.Add(chip);
+                var removeButton = new Button
+                {
+                    Content = "×",
+                    Style = (Style)FindResource("ConfigRemoveButtonStyle"),
+                    Tag = configTag,
+                    IsEnabled = !_isBusy,
+                    ToolTip = $"删除主程序号 {model.MainCase} 的 Config {config.RawKey}。只删除核对范围设置，历史轮次保留。"
+                };
+                removeButton.Click += ScopeConfigDelete_Click;
+                chipRow.Children.Add(removeButton);
+                chipBorder.Child = chipRow;
+                configWrap.Children.Add(chipBorder);
             }
-            stack.Children.Add(configWrap);
+            if (model.Configs.Count > 0) stack.Children.Add(configWrap);
+
+            var addRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(3, 3, 0, 1)
+            };
+            addRow.Children.Add(new TextBlock
+            {
+                Text = "添加 Config",
+                Width = 62,
+                FontSize = 10.5,
+                Foreground = WorkflowBrush("#7F9593"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var addBox = new TextBox
+            {
+                Width = 54,
+                FontSize = 10.5,
+                Padding = new Thickness(5, 2, 5, 2),
+                Foreground = WorkflowBrush("#274950"),
+                Background = WorkflowBrush("#FFFFFD"),
+                BorderBrush = WorkflowBrush("#D4E0D8"),
+                BorderThickness = new Thickness(1),
+                IsEnabled = !_isBusy,
+                Tag = model.Key + "\u001Fadd",
+                ToolTip = $"输入主程序号 {model.MainCase} 要添加的 Config 编号（byte，0–255；对应 {scope.ConfigVariable} 的 CASE 值）。"
+            };
+            addBox.KeyDown += ScopeConfigInput_KeyDown;
+            addRow.Children.Add(addBox);
+            var addButton = new Button
+            {
+                Content = "添加",
+                Style = (Style)FindResource("SecondaryButton"),
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(9, 2, 9, 2),
+                Margin = new Thickness(5, 0, 0, 0),
+                IsEnabled = !_isBusy,
+                Tag = model.Key + "\u001Fadd",
+                ToolTip = $"把输入的 Config 编号加入主程序号 {model.MainCase}，添加后默认启用。"
+            };
+            addButton.Click += ScopeConfigAdd_Click;
+            addRow.Children.Add(addButton);
+            stack.Children.Add(addRow);
             card.Child = stack;
             ScopeModelsPanel.Children.Add(card);
         }
+
+        var addMainRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(3, 1, 0, 6)
+        };
+        addMainRow.Children.Add(new TextBlock
+        {
+            Text = "添加主程序号",
+            Width = 74,
+            FontSize = 10.5,
+            Foreground = WorkflowBrush("#7F9593"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var addMainBox = new TextBox
+        {
+            Width = 58,
+            MaxLength = 3,
+            FontSize = 10.5,
+            Padding = new Thickness(5, 2, 5, 2),
+            Foreground = WorkflowBrush("#274950"),
+            Background = WorkflowBrush("#FFFFFD"),
+            BorderBrush = WorkflowBrush("#D4E0D8"),
+            BorderThickness = new Thickness(1),
+            IsEnabled = !_isBusy,
+            Tag = "new-main",
+            ToolTip = "输入要增加的主程序号（byte，0–255）。新增主程序号默认带位地址 Config 1/2/4/8/16/32/64/128。"
+        };
+        addMainBox.KeyDown += ScopeModelInput_KeyDown;
+        addMainRow.Children.Add(addMainBox);
+        var addMainButton = new Button
+        {
+            Content = "添加",
+            Style = (Style)FindResource("SecondaryButton"),
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(9, 2, 9, 2),
+            Margin = new Thickness(5, 0, 0, 0),
+            IsEnabled = !_isBusy,
+            Tag = "add-main",
+            ToolTip = "添加主程序号并启用，同时加入默认的八个位地址 Config。"
+        };
+        addMainButton.Click += ScopeModelAdd_Click;
+        addMainRow.Children.Add(addMainButton);
+        ScopeModelsPanel.Children.Add(addMainRow);
+    }
+
+    /// <summary>
+    /// Shows every instruction/keyword used by the static analyzer. The five parser roles are
+    /// editable keywords; count instructions and comment/disable prefixes are removable and
+    /// extensible lists. All values belong to the selected project's persisted scope.
+    /// </summary>
+    private void RenderStaticAnalysisRules(StaticAnalysisRules rules, bool editable)
+    {
+        if (AnalysisRulesPanel is null) return;
+        AnalysisRulesPanel.Children.Clear();
+        _analysisRulesStatusText = null;
+        rules ??= StaticAnalysisRules.Default;
+        rules.Normalize();
+
+        AnalysisRulesPanel.Children.Add(new TextBlock
+        {
+            Text = "当前工程生效。留空关键字恢复默认；修改后点「按当前范围核对」重新分析。",
+            FontSize = 9.6,
+            Foreground = WorkflowBrush("#7A9091"),
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 14,
+            Margin = new Thickness(0, 2, 0, 3)
+        });
+
+        var keywordFields = new (string Role, string Label, string Value)[]
+        {
+            ("call", "调用", rules.CallKeyword),
+            ("switch", "分支", rules.SwitchKeyword),
+            ("case", "分支值", rules.CaseKeyword),
+            ("default", "默认", rules.DefaultKeyword),
+            ("endswitch", "结束", rules.EndSwitchKeyword)
+        };
+        var keywordGrid = new Grid { Margin = new Thickness(0, 1, 0, 4) };
+        keywordGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(39) });
+        keywordGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        keywordGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(7) });
+        keywordGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(39) });
+        keywordGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        int keywordRows = (keywordFields.Length + 1) / 2;
+        for (int i = 0; i < keywordRows; i++)
+            keywordGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < keywordFields.Length; i++)
+        {
+            (string role, string label, string value) = keywordFields[i];
+            int row = i / 2;
+            int col = (i % 2) * 3;
+            var keywordLabel = new TextBlock
+            {
+                Text = label,
+                FontSize = 9.7,
+                Foreground = WorkflowBrush("#6F8585"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 2, 4)
+            };
+            Grid.SetRow(keywordLabel, row);
+            Grid.SetColumn(keywordLabel, col);
+            keywordGrid.Children.Add(keywordLabel);
+
+            var keywordBox = new TextBox
+            {
+                Text = value,
+                Tag = role,
+                MaxLength = 64,
+                FontSize = 10.5,
+                Padding = new Thickness(4, 1, 4, 1),
+                Foreground = WorkflowBrush("#274950"),
+                Background = WorkflowBrush("#FFFFFD"),
+                BorderBrush = WorkflowBrush("#D4E0D8"),
+                BorderThickness = new Thickness(1),
+                IsEnabled = editable,
+                Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = $"{label}关键字，默认 {DefaultAnalysisKeyword(role)}。留空恢复默认；只能使用字母、数字和下划线。"
+            };
+            keywordBox.LostKeyboardFocus += AnalysisKeyword_LostFocus;
+            keywordBox.KeyDown += AnalysisKeyword_KeyDown;
+            Grid.SetRow(keywordBox, row);
+            Grid.SetColumn(keywordBox, col + 1);
+            keywordGrid.Children.Add(keywordBox);
+        }
+        AnalysisRulesPanel.Children.Add(keywordGrid);
+
+        AnalysisRulesPanel.Children.Add(CreateAnalysisRulesCaption("计数指令 · 每条有效行计 1 点 · 可增加"));
+        var countTokens = new WrapPanel { Margin = new Thickness(0, 2, 0, 1) };
+        AppendAnalysisRuleTokens(countTokens, rules.CountInstructions, "count", editable);
+        AnalysisRulesPanel.Children.Add(countTokens);
+        AnalysisRulesPanel.Children.Add(CreateAnalysisRuleAddRow("count", editable));
+
+        AnalysisRulesPanel.Children.Add(CreateAnalysisRulesCaption("注释 / 禁用前缀 · 行首匹配，整行跳过 · 可增加"));
+        var commentTokens = new WrapPanel { Margin = new Thickness(0, 2, 0, 1) };
+        AppendAnalysisRuleTokens(commentTokens, rules.CommentPrefixes, "comment", editable);
+        AnalysisRulesPanel.Children.Add(commentTokens);
+        AnalysisRulesPanel.Children.Add(CreateAnalysisRuleAddRow("comment", editable));
+
+        var footer = new DockPanel { Margin = new Thickness(0, 4, 0, 0), LastChildFill = true };
+        var resetButton = new Button
+        {
+            Content = "恢复静态规则默认",
+            Style = (Style)FindResource("GhostButton"),
+            FontSize = 10,
+            Padding = new Thickness(7, 2, 7, 2),
+            IsEnabled = editable,
+            ToolTip = "只恢复本工程的静态分析关键字、计数指令和注释前缀，不清除变量名、Config 或车型代号。默认：CALL / SWITCH / CASE / DEFAULT / ENDSWITCH，SVSPOTMOV，' 与 COMM。"
+        };
+        resetButton.Click += AnalysisRulesReset_Click;
+        DockPanel.SetDock(resetButton, Dock.Left);
+        footer.Children.Add(resetButton);
+        AnalysisRulesPanel.Children.Add(footer);
+
+        _analysisRulesStatusText = new TextBlock
+        {
+            Text = editable
+                ? "默认：CALL / SWITCH / CASE / DEFAULT / ENDSWITCH · 计数 SVSPOTMOV · 注释 ' 与 COMM"
+                : "未选择工程，此处显示静态分析默认规则预览。",
+            FontSize = 9.3,
+            Foreground = WorkflowBrush("#819594"),
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 13,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        AnalysisRulesPanel.Children.Add(_analysisRulesStatusText);
+    }
+
+    private static TextBlock CreateAnalysisRulesCaption(string text) => new()
+    {
+        Text = text,
+        FontSize = 9.7,
+        FontWeight = FontWeights.SemiBold,
+        Foreground = WorkflowBrush("#55726F"),
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 4, 0, 0)
+    };
+
+    private void AppendAnalysisRuleTokens(
+        WrapPanel panel, IEnumerable<string> tokens, string kind, bool editable)
+    {
+        foreach (string token in tokens)
+        {
+            var chip = new Border
+            {
+                Background = WorkflowBrush("#FFFFFD"),
+                BorderBrush = WorkflowBrush("#D6E3DB"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(5, 1, 2, 1),
+                Margin = new Thickness(0, 0, 4, 3)
+            };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock
+            {
+                Text = token,
+                FontSize = 10,
+                FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
+                Foreground = WorkflowBrush("#274950"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var remove = new Button
+            {
+                Content = "×",
+                Style = (Style)FindResource("ConfigRemoveButtonStyle"),
+                Tag = kind + "\u001F" + token,
+                IsEnabled = editable,
+                ToolTip = $"从当前工程的{AnalysisRuleKindLabel(kind)}中删除「{token}」。"
+            };
+            remove.Click += AnalysisRuleTokenRemove_Click;
+            row.Children.Add(remove);
+            chip.Child = row;
+            panel.Children.Add(chip);
+        }
+    }
+
+    private StackPanel CreateAnalysisRuleAddRow(string kind, bool editable)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 1, 0, 0)
+        };
+        var input = new TextBox
+        {
+            Width = 158,
+            Tag = kind,
+            MaxLength = kind == "count" ? 64 : 32,
+            FontSize = 10.2,
+            Padding = new Thickness(5, 2, 5, 2),
+            Foreground = WorkflowBrush("#274950"),
+            Background = WorkflowBrush("#FFFFFD"),
+            BorderBrush = WorkflowBrush("#D4E0D8"),
+            BorderThickness = new Thickness(1),
+            IsEnabled = editable,
+            ToolTip = kind == "count"
+                ? "输入另一条计数指令名称（仅字母、数字、下划线），例如 SVSPOTMOV 之外的焊点指令。"
+                : "输入本工程使用的整行注释/禁用前缀，例如 ' 、COMM、// 或 #。"
+        };
+        input.KeyDown += AnalysisRuleInput_KeyDown;
+        row.Children.Add(input);
+        var add = new Button
+        {
+            Content = "添加",
+            Style = (Style)FindResource("SecondaryButton"),
+            Tag = kind,
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(9, 2, 9, 2),
+            Margin = new Thickness(5, 0, 0, 0),
+            IsEnabled = editable,
+            ToolTip = $"把输入项加入当前工程的{AnalysisRuleKindLabel(kind)}。"
+        };
+        add.Click += AnalysisRuleAdd_Click;
+        row.Children.Add(add);
+        return row;
+    }
+
+    private static string AnalysisRuleKindLabel(string kind) =>
+        kind == "count" ? "计数指令" : "注释 / 禁用前缀";
+
+    private static string DefaultAnalysisKeyword(string role) => role switch
+    {
+        "call" => StaticAnalysisRules.DefaultCallKeyword,
+        "switch" => StaticAnalysisRules.DefaultSwitchKeyword,
+        "case" => StaticAnalysisRules.DefaultCaseKeyword,
+        "default" => StaticAnalysisRules.DefaultBranchKeyword,
+        "endswitch" => StaticAnalysisRules.DefaultEndSwitchKeyword,
+        _ => ""
+    };
+
+    private static string GetAnalysisKeyword(StaticAnalysisRules rules, string role) => role switch
+    {
+        "call" => rules.CallKeyword,
+        "switch" => rules.SwitchKeyword,
+        "case" => rules.CaseKeyword,
+        "default" => rules.DefaultKeyword,
+        "endswitch" => rules.EndSwitchKeyword,
+        _ => ""
+    };
+
+    private static void SetAnalysisKeyword(StaticAnalysisRules rules, string role, string value)
+    {
+        switch (role)
+        {
+            case "call": rules.CallKeyword = value; break;
+            case "switch": rules.SwitchKeyword = value; break;
+            case "case": rules.CaseKeyword = value; break;
+            case "default": rules.DefaultKeyword = value; break;
+            case "endswitch": rules.EndSwitchKeyword = value; break;
+        }
+    }
+
+    private void SetAnalysisRulesStatus(string message)
+    {
+        if (_analysisRulesStatusText is not null) _analysisRulesStatusText.Text = message;
+    }
+
+    private void AnalysisKeyword_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box) CommitAnalysisKeyword(box);
+    }
+
+    private void AnalysisKeyword_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox box) return;
+        e.Handled = true;
+        CommitAnalysisKeyword(box);
+    }
+
+    private void CommitAnalysisKeyword(TextBox box)
+    {
+        if (_isBusy || _selectedProject is null || box.Tag is not string role) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        StaticAnalysisRules rules = scope.AnalysisRules;
+
+        string fallback = DefaultAnalysisKeyword(role);
+        string entered = box.Text.Trim();
+        if (entered.Length == 0) entered = fallback;
+        if (!StaticAnalysisRules.IsValidKeyword(entered))
+        {
+            MessageBox.Show(this, "静态分析关键字只能包含英文字母、数字和下划线，长度不超过 64。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+        string normalized = entered.ToUpperInvariant();
+        if (string.Equals(GetAnalysisKeyword(rules, role), normalized, StringComparison.Ordinal))
+        {
+            RenderScopePanel();
+            return;
+        }
+        bool duplicate = new[] { "call", "switch", "case", "default", "endswitch" }
+            .Any(other => other != role &&
+                          string.Equals(GetAnalysisKeyword(rules, other), normalized, StringComparison.OrdinalIgnoreCase));
+        if (duplicate)
+        {
+            MessageBox.Show(this, "调用、分支、分支值、默认分支和结束关键字不能使用同一个名称。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+
+        StaticAnalysisRules backup = rules.CloneNormalized();
+        SetAnalysisKeyword(rules, role, normalized);
+        if (!TryPersistScope(project, () => scope.AnalysisRules = backup)) return;
+        RenderScopePanel();
+        SetAnalysisRulesStatus("关键字已保存；点「按当前范围核对」后按新规则重新分析。");
+    }
+
+    private void AnalysisRuleTokenRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not Button button ||
+            button.Tag is not string tag) return;
+        int separator = tag.IndexOf('\u001F');
+        if (separator <= 0) return;
+        string kind = tag[..separator];
+        string token = tag[(separator + 1)..];
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        StaticAnalysisRules rules = scope.AnalysisRules;
+        List<string> tokens = kind == "count" ? rules.CountInstructions : rules.CommentPrefixes;
+        if (tokens.Count <= 1)
+        {
+            MessageBox.Show(this, $"至少保留一项{AnalysisRuleKindLabel(kind)}。请先添加替代项，再删除当前最后一项。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        StaticAnalysisRules backup = rules.CloneNormalized();
+        tokens.RemoveAll(item => string.Equals(item, token, StringComparison.OrdinalIgnoreCase));
+        if (!TryPersistScope(project, () => scope.AnalysisRules = backup)) return;
+        RenderScopePanel();
+        SetAnalysisRulesStatus($"已删除「{token}」；点「按当前范围核对」后按新规则重新分析。");
+    }
+
+    private void AnalysisRuleInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox input || input.Tag is not string kind) return;
+        e.Handled = true;
+        AddAnalysisRuleToken(kind, input);
+    }
+
+    private void AnalysisRuleAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string kind) return;
+        TextBox? input = (button.Parent as Panel)?.Children.OfType<TextBox>().FirstOrDefault();
+        if (input is not null) AddAnalysisRuleToken(kind, input);
+    }
+
+    private void AddAnalysisRuleToken(string kind, TextBox input)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        StaticAnalysisRules rules = scope.AnalysisRules;
+        string? clean = kind == "count"
+            ? StaticAnalysisRules.NormalizeInstruction(input.Text)
+            : StaticAnalysisRules.NormalizeCommentPrefix(input.Text);
+        if (clean is null)
+        {
+            string message = kind == "count"
+                ? "计数指令只能包含英文字母、数字和下划线，长度不超过 64。"
+                : "注释/禁用前缀不能为空、不能包含控制字符，长度不超过 32。";
+            MessageBox.Show(this, message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        List<string> tokens = kind == "count" ? rules.CountInstructions : rules.CommentPrefixes;
+        if (tokens.Contains(clean, StringComparer.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, $"「{clean}」已经在{AnalysisRuleKindLabel(kind)}中。", AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        StaticAnalysisRules backup = rules.CloneNormalized();
+        tokens.Add(clean);
+        if (!TryPersistScope(project, () => scope.AnalysisRules = backup)) return;
+        RenderScopePanel();
+        SetAnalysisRulesStatus($"已添加「{clean}」；点「按当前范围核对」后按新规则重新分析。");
+    }
+
+    private void AnalysisRulesReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        StaticAnalysisRules backup = scope.AnalysisRules.CloneNormalized();
+        scope.AnalysisRules = StaticAnalysisRules.Default;
+        if (!TryPersistScope(project, () => scope.AnalysisRules = backup)) return;
+        RenderScopePanel();
+        SetAnalysisRulesStatus("静态分析规则已恢复默认；点「按当前范围核对」后按默认规则重新分析。");
+    }
+
+    private void ScopeVariable_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box) CommitScopeVariable(box);
+    }
+
+    private void ScopeVariable_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox box) return;
+        e.Handled = true;
+        CommitScopeVariable(box);
+    }
+
+    private void CommitScopeVariable(TextBox box)
+    {
+        if (_isBusy || _selectedProject is null || box.Tag is not string which) return;
+        ProjectScopeSettings scope = _selectedProject.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        bool isMain = string.Equals(which, "main", StringComparison.Ordinal);
+        string fallback = isMain
+            ? ScopeVariableNames.DefaultMainProgramVariable
+            : ScopeVariableNames.DefaultConfigVariable;
+        string entered = box.Text.Trim();
+        if (entered.Length == 0) entered = fallback;
+        if (!ScopeVariableNames.IsValidVariableName(entered))
+        {
+            MessageBox.Show(this, "变量名不能包含空格或控制字符，长度不超过 32 个字符。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+        entered = entered.ToUpperInvariant();
+        string other = isMain ? scope.ConfigVariable : scope.MainProgramVariable;
+        if (string.Equals(entered, other, StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, "主程序号变量和 Config 变量不能使用同一个名称。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            RenderScopePanel();
+            return;
+        }
+        string oldMain = scope.MainProgramVariable;
+        string oldConfig = scope.ConfigVariable;
+        if (isMain) scope.MainProgramVariable = entered;
+        else scope.ConfigVariable = entered;
+        scope.Normalize();
+        if (string.Equals(oldMain, scope.MainProgramVariable, StringComparison.Ordinal) &&
+            string.Equals(oldConfig, scope.ConfigVariable, StringComparison.Ordinal))
+        {
+            RenderScopePanel();
+            return;
+        }
+        try
+        {
+            _store.Save(_state);
+        }
+        catch (Exception ex)
+        {
+            scope.MainProgramVariable = oldMain;
+            scope.ConfigVariable = oldConfig;
+            RenderScopePanel();
+            MessageBox.Show(this, "变量名未能保存：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        RenderScopePanel();
+        ScopeVariableStatusText.Text = "变量名已保存；点「按当前范围核对」后按新变量名重新读取。";
     }
 
     private void ScopeModelCode_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -792,7 +1553,11 @@ public partial class MainWindow : Window
     {
         if (_selectedProject is null) return;
         _ledgerSheets = BuildLedgerSheets(_selectedProject);
-        if (_ledgerSheets.Count == 0) return;
+        if (_ledgerSheets.Count == 0)
+        {
+            ShowScopeSetup(_selectedProject);
+            return;
+        }
         string station = _selectedStation ?? _ledgerSheets[0].Name;
         if (_ledgerSheets.All(s => !string.Equals(s.Name, station, StringComparison.OrdinalIgnoreCase)))
             station = _ledgerSheets[0].Name;
@@ -811,15 +1576,6 @@ public partial class MainWindow : Window
         bool wasDisabled = scope.DisabledModels.Contains(modelKey, StringComparer.Ordinal);
         if (enable && wasDisabled) scope.DisabledModels.RemoveAll(x => x == modelKey);
         if (!enable && !wasDisabled) scope.DisabledModels.Add(modelKey);
-        if (!HasAnyEnabledRows(project, scope))
-        {
-            if (enable && wasDisabled) scope.DisabledModels.Add(modelKey);
-            if (!enable && !wasDisabled) scope.DisabledModels.RemoveAll(x => x == modelKey);
-            MessageBox.Show(this, "至少需要保留一个有台账数据的主车型 / Config 处于启用状态。",
-                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
-            RenderScopePanel();
-            return;
-        }
         if (!TryPersistScope(project, enable
                 ? () => { if (!scope.DisabledModels.Contains(modelKey, StringComparer.Ordinal)) scope.DisabledModels.Add(modelKey); }
                 : () => scope.DisabledModels.RemoveAll(x => x == modelKey)))
@@ -837,37 +1593,190 @@ public partial class MainWindow : Window
         ProjectLedger project = _selectedProject;
         ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
         scope.Normalize();
-        if (!scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? disabled))
-        {
-            disabled = [];
-            scope.DisabledConfigs[modelKey] = disabled;
-        }
         bool enable = check.IsChecked == true;
-        bool wasDisabled = disabled.Contains(rawConfig, StringComparer.Ordinal);
-        if (enable && wasDisabled) disabled.RemoveAll(x => x == rawConfig);
-        if (!enable && !wasDisabled) disabled.Add(rawConfig);
-        if (disabled.Count == 0) scope.DisabledConfigs.Remove(modelKey);
-        if (!HasAnyEnabledRows(project, scope))
-        {
-            if (enable && wasDisabled)
-            {
-                if (!scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) scope.DisabledConfigs[modelKey] = d = [];
-                d.Add(rawConfig);
-            }
-            if (!enable && !wasDisabled)
-            {
-                if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) d.RemoveAll(x => x == rawConfig);
-            }
-            MessageBox.Show(this, "至少需要保留一个有台账数据的主车型 / Config 处于启用状态。",
-                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
-            RenderScopePanel();
-            return;
-        }
-        if (!TryPersistScope(project, enable
-                ? () => { if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d) && !d.Contains(rawConfig)) d.Add(rawConfig); }
-                : () => { if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? d)) d.RemoveAll(x => x == rawConfig); }))
+        bool wasDisabled = scope.IsConfigSwitchedOff(modelKey, rawConfig);
+        SetConfigDisabled(scope, modelKey, rawConfig, !enable);
+        if (!TryPersistScope(project, () => SetConfigDisabled(scope, modelKey, rawConfig, wasDisabled)))
             return;
         RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeConfigInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox { Tag: string tag } box) return;
+        int split = tag.IndexOf('\u001F');
+        if (split <= 0) return;
+        e.Handled = true;
+        AddScopeConfig(tag[..split], box);
+    }
+
+    private void ScopeConfigAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not Button { Tag: string tag }) return;
+        int split = tag.IndexOf('\u001F');
+        if (split <= 0) return;
+        string modelKey = tag[..split];
+        TextBox? input = FindVisualChildren<TextBox>(ScopeModelsPanel).FirstOrDefault(t =>
+            t.Tag is string inputTag && string.Equals(inputTag, tag, StringComparison.Ordinal));
+        if (input is null) return;
+        AddScopeConfig(modelKey, input);
+    }
+
+    private void ScopeModelInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not TextBox { Tag: "new-main" } box) return;
+        e.Handled = true;
+        AddScopeModel(box);
+    }
+
+    private void ScopeModelAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not Button { Tag: "add-main" }) return;
+        TextBox? input = FindVisualChildren<TextBox>(ScopeModelsPanel).FirstOrDefault(t =>
+            t.Tag is string tag && string.Equals(tag, "new-main", StringComparison.Ordinal));
+        if (input is not null) AddScopeModel(input);
+    }
+
+    private void AddScopeModel(TextBox input)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        string raw = input.Text.Trim();
+        if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int main) ||
+            !ScopePresets.IsByteValue(main))
+        {
+            MessageBox.Show(this, "主程序号是 byte 类型，请输入 0–255 的整数。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            input.Focus();
+            return;
+        }
+        string key = main.ToString(CultureInfo.InvariantCulture);
+        ProjectLedger project = _selectedProject;
+        if (project.Models.Any(m => string.Equals(m.Key, key, StringComparison.Ordinal) ||
+                                    string.Equals(m.MainCase, key, StringComparison.Ordinal)))
+        {
+            MessageBox.Show(this, $"主程序号 {key} 已存在。", AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        ScopeSnapshot backup = ScopeSnapshot.Capture(project);
+        var model = new ModelGroupLedger
+        {
+            Key = key,
+            MainCase = key,
+            Name = "主程序"
+        };
+        ScopePresets.ApplyDefaultConfigs(model);
+        model.NormalizeLabel();
+        project.Models.Add(model);
+        scope.MainProgramsManual = true;
+        if (!TryPersistScope(project, () => backup.Restore(project))) return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeModelDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not Button { Tag: string modelKey }) return;
+        ProjectLedger project = _selectedProject;
+        if (project.Models.Count <= 1)
+        {
+            MessageBox.Show(this, "至少保留一个主程序号。可以关闭启用开关，或先添加替代主程序号再删除。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        int index = project.Models.FindIndex(m => string.Equals(m.Key, modelKey, StringComparison.Ordinal));
+        if (index < 0) return;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        ScopeSnapshot backup = ScopeSnapshot.Capture(project);
+        project.Models.RemoveAt(index);
+        scope.DisabledModels.RemoveAll(key => string.Equals(key, modelKey, StringComparison.Ordinal));
+        scope.DisabledConfigs.Remove(modelKey);
+        scope.MainProgramsManual = true;
+        if (!TryPersistScope(project, () => backup.Restore(project))) return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void AddScopeConfig(string modelKey, TextBox input)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ModelGroupLedger? model = _selectedProject.Models.FirstOrDefault(m =>
+            string.Equals(m.Key, modelKey, StringComparison.Ordinal));
+        if (model is null) return;
+        string raw = input.Text.Trim();
+        if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out int lane) ||
+            !ScopePresets.IsByteValue(lane))
+        {
+            MessageBox.Show(this, "Config 编号是 byte 类型，请输入 0–255 的整数，例如 1、2、4、64、128。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            input.Focus();
+            return;
+        }
+        raw = lane.ToString(CultureInfo.InvariantCulture);
+        if (model.FindConfig(raw) is not null)
+        {
+            MessageBox.Show(this, $"主程序号 {model.MainCase} 已有 Config {raw}。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        bool oldConfigsManual = scope.ConfigsManual;
+        scope.ConfigsManual = true;
+        model.AddConfig(raw, lane);
+        SetConfigDisabled(scope, modelKey, raw, false);
+        if (!TryPersistScope(project, () =>
+            {
+                model.Configs.RemoveAll(c => string.Equals(c.RawKey, raw, StringComparison.Ordinal));
+                scope.ConfigsManual = oldConfigsManual;
+            })) return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeConfigDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null || sender is not Button { Tag: string tag }) return;
+        string[] parts = tag.Split('\u001F');
+        if (parts.Length != 2) return;
+        string modelKey = parts[0], rawConfig = parts[1];
+        ProjectLedger project = _selectedProject;
+        ModelGroupLedger? model = project.Models.FirstOrDefault(m =>
+            string.Equals(m.Key, modelKey, StringComparison.Ordinal));
+        ConfigLaneLedger? removed = model?.FindConfig(rawConfig);
+        if (model is null || removed is null) return;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        bool wasDisabled = scope.IsConfigSwitchedOff(modelKey, rawConfig);
+        bool oldConfigsManual = scope.ConfigsManual;
+        scope.ConfigsManual = true;
+        model.Configs.Remove(removed);
+        SetConfigDisabled(scope, modelKey, rawConfig, false);
+        if (!TryPersistScope(project, () =>
+            {
+                model.AddConfig(removed.RawKey, removed.Lane);
+                SetConfigDisabled(scope, modelKey, rawConfig, wasDisabled);
+                scope.ConfigsManual = oldConfigsManual;
+            })) return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private static void SetConfigDisabled(
+        ProjectScopeSettings scope, string modelKey, string rawConfig, bool disabled)
+    {
+        if (disabled)
+        {
+            if (!scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? list))
+                scope.DisabledConfigs[modelKey] = list = [];
+            if (!list.Contains(rawConfig, StringComparer.Ordinal)) list.Add(rawConfig);
+            return;
+        }
+        if (scope.DisabledConfigs.TryGetValue(modelKey, out List<string>? disabledList))
+        {
+            disabledList.RemoveAll(x => string.Equals(x, rawConfig, StringComparison.Ordinal));
+            if (disabledList.Count == 0) scope.DisabledConfigs.Remove(modelKey);
+        }
     }
 
     private void ScopeReset_Click(object sender, RoutedEventArgs e)
@@ -888,6 +1797,84 @@ public partial class MainWindow : Window
         RefreshLedgerAfterScopeChange();
     }
 
+    private void ScopeDefaultsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        ScopeSnapshot backup = ScopeSnapshot.Capture(project);
+        ScopePresets.ApplyBuiltInDefaults(project);
+        // Explicitly restoring the generic preset makes it a manual scope so the next
+        // automatic project-derived refresh does not immediately replace it again.
+        scope.MainProgramsManual = true;
+        scope.ConfigsManual = true;
+        if (!TryPersistScope(project, () => backup.Restore(project))) return;
+        RefreshLedgerAfterScopeChange();
+    }
+
+    private void ScopeAutoFillButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _selectedProject is null) return;
+        ProjectLedger project = _selectedProject;
+        ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+        scope.Normalize();
+        ScopeSnapshot backup = ScopeSnapshot.Capture(project);
+        scope.MainProgramsManual = false;
+        scope.ConfigsManual = false;
+        scope.DisabledModels.Clear();
+        scope.DisabledConfigs.Clear();
+        if (!TryPersistScope(project, () => backup.Restore(project))) return;
+        RefreshLedgerAfterScopeChange();
+        ScopePresetStatusText.Text = "已切换为按工程自动填充；请点「按当前范围核对」，将用实际工程发现的主程序号与 Config 值覆盖默认预设。";
+    }
+
+    private sealed class ScopeSnapshot
+    {
+        public required List<ModelGroupLedger> Models { get; init; }
+        public required List<string> DisabledModels { get; init; }
+        public required Dictionary<string, List<string>> DisabledConfigs { get; init; }
+        public required bool MainProgramsManual { get; init; }
+        public required bool ConfigsManual { get; init; }
+
+        public static ScopeSnapshot Capture(ProjectLedger project)
+        {
+            ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+            return new ScopeSnapshot
+            {
+                Models = project.Models.Select(model => new ModelGroupLedger
+                {
+                    Key = model.Key,
+                    MainCase = model.MainCase,
+                    Name = model.Name,
+                    DisplayName = model.DisplayName,
+                    ModelCode = model.ModelCode,
+                    ModelCodeIsManual = model.ModelCodeIsManual,
+                    Configs = model.Configs.Select(config => new ConfigLaneLedger
+                    {
+                        RawKey = config.RawKey,
+                        Lane = config.Lane
+                    }).ToList()
+                }).ToList(),
+                DisabledModels = [.. scope.DisabledModels],
+                DisabledConfigs = scope.DisabledConfigs.ToDictionary(
+                    pair => pair.Key, pair => pair.Value.ToList(), StringComparer.Ordinal),
+                MainProgramsManual = scope.MainProgramsManual,
+                ConfigsManual = scope.ConfigsManual
+            };
+        }
+
+        public void Restore(ProjectLedger project)
+        {
+            project.Models = Models;
+            ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
+            scope.DisabledModels = DisabledModels;
+            scope.DisabledConfigs = DisabledConfigs;
+            scope.MainProgramsManual = MainProgramsManual;
+            scope.ConfigsManual = ConfigsManual;
+        }
+    }
+
     private bool TryPersistScope(ProjectLedger project, Action undo)
     {
         try
@@ -904,11 +1891,6 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
-    }
-
-    private static bool HasAnyEnabledRows(ProjectLedger project, ProjectScopeSettings scope)
-    {
-        return ScopeFilter.FilterRuns(project.Runs, project, scope).Any(r => r.Counts.Count > 0);
     }
 
     private void RefreshLedgerAfterScopeChange()
@@ -1106,6 +2088,11 @@ public partial class MainWindow : Window
         ErrorChooseFolderButton.IsEnabled = !_isBusy;
         ErrorBackButton.IsEnabled = !_isBusy;
         WorkflowEditButton.IsEnabled = !_isBusy;
+        bool canRunScope = !_isBusy && !string.IsNullOrWhiteSpace(_selectedProject?.SourcePath);
+        ScopeRunButton.IsEnabled = canRunScope;
+        ScopeRerunButton.IsEnabled = canRunScope;
+        if (ScopeNoticeBorder.Visibility == Visibility.Visible)
+            ScopeRunButton.Visibility = canRunScope ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RecentButton_Click(object sender, RoutedEventArgs e)

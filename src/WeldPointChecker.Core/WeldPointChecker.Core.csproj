@@ -7,9 +7,9 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <AssemblyName>WeldPointChecker.Core</AssemblyName>
     <RootNamespace>WeldPointChecker.Core</RootNamespace>
-    <Version>1.5.0</Version>
-    <FileVersion>1.5.0.0</FileVersion>
-    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <Version>1.8.4</Version>
+    <FileVersion>1.8.4.0</FileVersion>
+    <AssemblyVersion>1.8.4.0</AssemblyVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="SharpCompress" Version="0.42.0" />

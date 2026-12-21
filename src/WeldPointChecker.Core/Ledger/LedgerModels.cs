@@ -1,10 +1,11 @@
 using System.Text.Json.Serialization;
+using WeldPointChecker.Core.Analysis;
 
 namespace WeldPointChecker.Core.Ledger;
 
 public sealed class LedgerState
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 7;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string? OutputDirectory { get; set; }
     public string? LastWorkbookPath { get; set; }
@@ -16,17 +17,33 @@ public sealed class ProjectLedger
     public string Signature { get; set; } = "";
     public string LineName { get; set; } = "";
     public string CreatedAt { get; set; } = "";
+    /// <summary>Last imported project path; also keeps a zero-run setup project reconnectable.</summary>
+    public string? SourcePath { get; set; }
     public List<ModelGroupLedger> Models { get; set; } = [];
     public List<RunLedger> Runs { get; set; } = [];
     public ProjectScopeSettings Scope { get; set; } = new();
 }
 
 /// <summary>
-/// Per-project, engineer-controlled scope switches. Everything is enabled by default;
-/// nothing is disabled automatically. Lists store keys explicitly switched off.
+/// Per-project, engineer-controlled scope switches. Config membership is maintained by the
+/// engineer on <see cref="ModelGroupLedger.Configs"/> and is never auto-populated. Lists here
+/// store only keys explicitly switched off.
 /// </summary>
 public sealed class ProjectScopeSettings
 {
+    /// <summary>Variable that selects the main program number; default I001.</summary>
+    public string MainProgramVariable { get; set; } = ScopeVariableNames.DefaultMainProgramVariable;
+    /// <summary>Variable that selects the Config number; default I003.</summary>
+    public string ConfigVariable { get; set; } = ScopeVariableNames.DefaultConfigVariable;
+    /// <summary>
+    /// Per-project static-analysis vocabulary: branch/call keywords, count instructions and
+    /// comment/disable prefixes. Missing in older ledgers, where the defaults are used.
+    /// </summary>
+    public StaticAnalysisRules AnalysisRules { get; set; } = new();
+    /// <summary>True only after the engineer explicitly added/removed a main program.</summary>
+    public bool MainProgramsManual { get; set; }
+    /// <summary>True only after the engineer explicitly added/removed a Config.</summary>
+    public bool ConfigsManual { get; set; }
     public List<string> DisabledModels { get; set; } = [];
     public Dictionary<string, List<string>> DisabledConfigs { get; set; } = new(StringComparer.Ordinal);
 
@@ -44,6 +61,11 @@ public sealed class ProjectScopeSettings
 
     public void Normalize()
     {
+        ScopeVariableNames variables = new ScopeVariableNames(MainProgramVariable, ConfigVariable).Normalize();
+        MainProgramVariable = variables.MainProgramVariable;
+        ConfigVariable = variables.ConfigVariable;
+        AnalysisRules ??= new StaticAnalysisRules();
+        AnalysisRules.Normalize();
         DisabledModels = (DisabledModels ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).ToList();
         var clean = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach ((string model, List<string> configs) in DisabledConfigs ?? [])
@@ -66,6 +88,16 @@ public sealed class ModelGroupLedger
     public string? ModelCode { get; set; }
     public bool ModelCodeIsManual { get; set; }
     public List<ConfigLaneLedger> Configs { get; set; } = [];
+
+    public ConfigLaneLedger? FindConfig(string rawKey) =>
+        Configs.FirstOrDefault(c => string.Equals(c.RawKey, rawKey, StringComparison.Ordinal));
+
+    public void AddConfig(string rawKey, int lane)
+    {
+        if (FindConfig(rawKey) is not null) return;
+        Configs.Add(new ConfigLaneLedger { RawKey = rawKey, Lane = lane });
+        Configs = Configs.OrderBy(c => c.Lane).ThenBy(c => c.RawKey, StringComparer.Ordinal).ToList();
+    }
 
     [JsonIgnore]
     public string ProgramLabel =>

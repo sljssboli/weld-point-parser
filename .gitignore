@@ -5,10 +5,13 @@ obj/
 scratch/
 build/
 .vs/
-*.user
-*.suo
 packages-feed/
 release/old/
 release/
 .test-tmp/
+*.user
+*.suo
 last-test.txt
+NuGet.Config
+reference/
+real_check/

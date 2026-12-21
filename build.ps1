@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $root
+$brand = 'YaskawaWeldCountChecker'
 
 # Keep SDK/NuGet caches inside the repository so the build also works offline and
 # under a restricted profile.
@@ -57,33 +58,33 @@ Invoke-Dotnet -Arguments @(
     '-o', $publishDir, '-v', 'minimal'
 )
 
-$exe = Join-Path $publishDir 'WeldPointChecker.exe'
-if (-not (Test-Path -LiteralPath $exe)) { throw 'Publish did not produce WeldPointChecker.exe' }
+$exe = Join-Path $publishDir "$brand.exe"
+if (-not (Test-Path -LiteralPath $exe)) { throw "Publish did not produce $brand.exe" }
 
-$version = '1.5.0'
+$version = '1.8.4'
 Write-Host '[3/4] Updating release executables...'
 $releaseDir = Join-Path $root 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-$releaseExe = Join-Path $releaseDir 'WeldPointChecker.exe'
-$versionedExe = Join-Path $releaseDir "WeldPointChecker-v$version-win-x64.exe"
+$releaseExe = Join-Path $releaseDir "$brand.exe"
+$versionedExe = Join-Path $releaseDir "$brand-v$version-win-x64.exe"
 Copy-Item -LiteralPath $exe -Destination $versionedExe -Force
 try {
     Copy-Item -LiteralPath $exe -Destination $releaseExe -Force -ErrorAction Stop
 }
 catch {
-    Write-Warning "release\WeldPointChecker.exe is in use by an open old window; the versioned exe was updated instead: $versionedExe"
+    Write-Warning "release\$brand.exe is in use by an open old window; the versioned exe was updated instead: $versionedExe"
     $releaseExe = $versionedExe
 }
 $launcher = Join-Path $root 'tools\解除网络锁定并启动.cmd'
 Copy-Item -LiteralPath $launcher -Destination (Join-Path $releaseDir '解除网络锁定并启动.cmd') -Force
 
 Write-Host '[4/4] Building portable distribution zip...'
-$packageName = "WeldPointChecker-v$version-win-x64"
+$packageName = "$brand-v$version-win-x64"
 $stageRoot = Join-Path $root 'build\package'
 $stage = Join-Path $stageRoot $packageName
 if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'WeldPointChecker.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $stage "$brand.exe")
 Copy-Item -LiteralPath (Join-Path $root 'docs\使用说明.txt') -Destination (Join-Path $stage '使用说明.txt')
 Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.txt') -Destination (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
 Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage '解除网络锁定并启动.cmd')

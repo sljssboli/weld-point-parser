@@ -34,7 +34,10 @@ internal static class Program
             ("核对流程：样表格式、仅列实际配置、同日起追加列、变更留痕", TestPipelineHistory),
             ("ZIP 输入与错误输入提示", TestZipAndInvalidInput),
             ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine),
-            ("核对范围开关：主程序号/Config 手动关闭、车型代号手填、输出过滤与重开恢复", TestScopeSwitches)
+            ("核对范围：默认 1–16 / 位地址、按实际工程自动填充、手动增删/停用与旧状态迁移", TestScopeSwitches),
+            ("变量名可配置：主程序号/Config 自定义变量、默认 I001/I003、持久化与重新核对", TestScopeVariables),
+            ("静态分析规则：关键字、追加计数指令、注释前缀、工程持久化与审计", TestStaticAnalysisRules),
+            ("更名迁移：旧默认输出目录切到新名称，自定义目录与历史路径不变", TestRenameMigration)
         ];
 
         foreach ((string name, Action body) in tests)
@@ -167,6 +170,7 @@ internal static class Program
         ]);
         var service = new CheckService(() => times.Dequeue());
         var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "机舱PLC18" };
+        PrepareAllConfigs(project, statePath, output, "机舱PLC18");
 
         CheckOutcome first = service.Run(project, options);
         AssertEqual(1, first.RunNumber, "first run number");
@@ -201,7 +205,8 @@ internal static class Program
         AssertEqual("7", fe020.Get("D19"), "T1TP PHEV count");
         AssertEqual("FE020_R02", fe020.Get("A20"), "second robot");
         AssertEqual("7", fe020.Get("D35"), "second robot last count");
-        AssertEqual(WorkbookDocument.FooterText, fe020.Get("A37"), "footer");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:D35"), fe020.Get("A37"), "footer states only the data range is locked");
+        AssertOnlyDataRangeLocked(fe020, "A4:D35", "E5");
         AssertTrue(fe020.MergedRanges.Contains("A4:A19"), "robot merge");
         AssertTrue(fe020.MergedRanges.Contains("A20:A35"), "second robot merge");
         AssertTrue(fe020.MergedRanges.Contains("B4:B10"), "T1E merge");
@@ -213,7 +218,8 @@ internal static class Program
         AssertEqual("8", fe030.Get("D16"), "T1TP ICE config still has a count");
         AssertTrue(fe030.Get("D18") is null, "absent PHEV branches are not invented as rows");
         AssertTrue(fe030.Get("D19") is null, "row 19 is gone with the absent branch");
-        AssertEqual(WorkbookDocument.FooterText, fe030.Get("A19"), "single-robot footer row after compact layout");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:D17"), fe030.Get("A19"), "single-robot footer row after compact layout");
+        AssertOnlyDataRangeLocked(fe030, "A4:D17", "E5");
         AssertEqual("8", fe030.Get("D17"), "T1TP ICE R config");
         AssertTrue(!first.PreviewRows.Any(r => r.Station == "FE030" && r.Config is 62 or 63),
             "preview contains only configurations present on the robot");
@@ -232,7 +238,9 @@ internal static class Program
         AssertEqual("11", secondFe020.Get("E4"), "new history value written");
         AssertEqual("焊点数量", secondFe020.Get("E3"), "new column header");
         AssertTrue(secondFe020.MergedRanges.Contains("D1:E1"), "date header spans both runs");
-        AssertEqual(WorkbookDocument.FooterText, secondFe020.Get("A37"), "footer unchanged after append");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:E35"), secondFe020.Get("A37"), "footer expands with the data range");
+        AssertOnlyDataRangeLocked(secondFe020, "A4:E35", "F5");
+        AssertOnlyDataRangeLocked(secondBook.FindSheet("FE030")!, "A4:E17", "F5");
 
         // Simulate a firmware change in one robot only: one T1E24FL-EHY program gains one weld point.
         string changedProgram = Path.Combine(project, "FE020_R01", "TIE24FL-EHY_UB10_R01.JBI");
@@ -256,7 +264,9 @@ internal static class Program
         XlsxSheet thirdFe030 = thirdBook.FindSheet("FE030")!;
         AssertTrue(thirdFe030.Get("D18") is null, "missing branch still has no invented row in run1 column");
         AssertTrue(thirdFe030.Get("F18") is null, "missing branch still has no invented row in run3 column");
-        AssertEqual(WorkbookDocument.FooterText, thirdFe030.Get("A19"), "single-robot footer after history append");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:F17"), thirdFe030.Get("A19"), "three-run footer tracks the data range");
+        AssertOnlyDataRangeLocked(thirdFe020, "A4:F35", "G5");
+        AssertOnlyDataRangeLocked(thirdFe030, "A4:F17", "G5");
         AssertTrue(thirdFe020.MergedRanges.Contains("D1:F1"), "three-run date header merge");
         AssertTrue(third.PreviewRows.Single(r => r.Station == "FE020" && r.Robot == "FE020_R01" && r.Config == 52).Count == 9,
             "preview reflects current run, not history");
@@ -310,6 +320,7 @@ internal static class Program
 
         string output = Path.Combine(scope.Path, "out");
         string state = Path.Combine(scope.Path, "state.json");
+        PrepareAllConfigs(root, state, output);
         CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 19, 13, 0, 0)).Run(
             root, new CheckOptions { OutputDirectory = output, StatePath = state });
         AssertEqual("UB", outcome.LineName, "line name inferred from UB folder");
@@ -333,7 +344,8 @@ internal static class Program
         AssertSequence(["2", "2"], new[] { "D7", "D8" }.Select(c => sheet.Get(c)!).ToArray());
         AssertEqual("3", sheet.Get("D4"), "D4 count");
         AssertEqual("64", sheet.Get("C8"), "R02 Config 64 uses the real I003 value as its row key");
-        AssertEqual(WorkbookDocument.FooterText, sheet.Get("A10"), "footer");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:D8"), sheet.Get("A10"), "footer");
+        AssertOnlyDataRangeLocked(sheet, "A4:D8", "E4");
         AssertTrue(sheet.MergedRanges.Contains("A4:A6") && sheet.MergedRanges.Contains("A7:A8"), "robot merges");
         AssertTrue(sheet.MergedRanges.Contains("B4:B6") && sheet.MergedRanges.Contains("B7:B8"), "model merges");
     }
@@ -367,15 +379,27 @@ internal static class Program
         AssertEqual("落账", repaired.Steps.First(s => s.Id == WorkflowStepIds.Save).Label, "kept custom label through v1 migration");
         AssertTrue(repaired.Steps.Any(s => s.Id == WorkflowStepIds.Receive && s.Label == "接收工程"), "default appended");
 
+        WorkflowDefinition oldDescription = WorkflowDefinition.CreateDefault();
+        oldDescription.Steps.First(s => s.Id == WorkflowStepIds.SwitchCases).Description =
+            "读取 I001 主车型与 I003 Config 分支";
+        new WorkflowStore(workflowPath).Save(oldDescription);
+        WorkflowDefinition upgradedDescription = new WorkflowStore(workflowPath).Load();
+        AssertEqual(WorkflowDefaults.DescriptionOf(WorkflowStepIds.SwitchCases),
+            upgradedDescription.Steps.First(s => s.Id == WorkflowStepIds.SwitchCases).Description,
+            "untouched old I001/I003 step description is upgraded to the generic variable wording");
+
         // The real checker must emit the running states in the same order the UI animates.
         string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
+        string workflowOutput = Path.Combine(scope.Path, "out");
+        string workflowState = Path.Combine(scope.Path, "state.json");
+        PrepareAllConfigs(project, workflowState, workflowOutput);
         var signals = new List<WorkflowSignal>();
         CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 20, 9, 0, 0)).Run(
             project,
             new CheckOptions
             {
-                OutputDirectory = Path.Combine(scope.Path, "out"),
-                StatePath = Path.Combine(scope.Path, "state.json")
+                OutputDirectory = workflowOutput,
+                StatePath = workflowState
             },
             workflow: new InlineProgress<WorkflowSignal>(signals.Add));
         AssertTrue(File.Exists(outcome.WorkbookPath), "workflow test workbook written");
@@ -433,79 +457,445 @@ internal static class Program
         var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "机舱PLC18" };
         var store = new LedgerStore(statePath);
 
-        CheckOutcome first = service.Run(project, options);
-        var state = store.Load();
-        ProjectLedger ledger = state.Projects.Single();
-        AssertEqual(0, ledger.Scope.DisabledModels.Count, "no model is auto-disabled on first run");
-        AssertSequence(["1", "2", "3", "4", "5", "6"],
-            ledger.Models.OrderBy(m => m.MainCase, NaturalStringComparer.Instance).Select(m => m.MainCase));
-        AssertTrue(ledger.Models.Where(m => m.MainCase is "1" or "2" or "3")
-            .All(m => m.Configs.Count == 0), "unused branches do not invent Config 1; only real program numbers are listed");
-        AssertTrue(ledger.Models.Any(m => m.MainCase == "4" && m.DisplayName == "主程序 4" && m.ModelCode is null &&
-                                           m.Configs.Count >= 2), "neutral program label and observed Config choices stored");
+        // Generic scope: 16 main programs (1..16), each with the eight bit-address Configs.
+        var presetLedger = new ProjectLedger { LineName = "预设" };
+        ScopePresets.ApplyBuiltInDefaults(presetLedger);
+        AssertSequence(Enumerable.Range(1, 16).Select(i => i.ToString()).ToArray(),
+            presetLedger.Models.Select(m => m.MainCase).ToArray());
+        AssertTrue(presetLedger.Models.All(m => m.Configs.Count == 8), "each preset main program has 8 bit Configs");
+        AssertSequence(["1", "2", "4", "8", "16", "32", "64", "128"],
+            presetLedger.Models[0].Configs.Select(c => c.RawKey).ToArray());
+        AssertTrue(ScopePresets.IsByteValue(0) && ScopePresets.IsByteValue(255) && !ScopePresets.IsByteValue(256),
+            "main-program numbers and Config values use the byte range 0..255");
 
-        ModelGroupLedger model4 = ledger.Models.First(m => m.MainCase == "4");
-        AssertTrue(first.PreviewRows.Any(r => r.Model == "主程序 4"),
-            "before engineer fills a code, workbook uses the neutral program number label");
+        // No manual setup: the first run fills the scope back from the real project.
+        ProjectAnalysis analysis = new ProjectAnalyzer().Analyze(project);
+        CheckOutcome first = service.Run(project, options);
+        AssertEqual(analysis.AllRows.Count(), first.PreviewRows.Count,
+            "first automatic run includes every observed Config row");
+        AssertTrue(first.PreviewRows.All(r => r.Model is "主程序 4" or "主程序 5" or "主程序 6"),
+            "automatic main programs are the actual CASE values 4/5/6, not the generic 1..16 preset");
+        AssertTrue(first.PreviewRows.Any(r => r.Config == 40) && first.PreviewRows.Any(r => r.Config == 63),
+            "automatic Config lists include real values beyond the bit-address preset");
+
+        LedgerState afterFirst = store.Load();
+        ProjectLedger ledger1 = afterFirst.Projects.Single();
+        AssertEqual(false, ledger1.Scope.MainProgramsManual, "automatic main-program list is not marked manual");
+        AssertEqual(false, ledger1.Scope.ConfigsManual, "automatic Config list is not marked manual");
+        AssertEqual(0, ledger1.Scope.DisabledModels.Count, "no main program is auto-disabled");
+        AssertEqual(1, ledger1.Runs.Count, "first automatic run is recorded");
+        AssertTrue(File.ReadAllText(first.AuditPath).Contains("\"范围来源\"", StringComparison.Ordinal) &&
+                   File.ReadAllText(first.AuditPath).Contains("\"按工程自动\"", StringComparison.Ordinal),
+            "audit records that both lists were filled automatically from the project");
+        AssertSequence(analysis.ModelCatalog.OrderBy(c => c.MainCase, NaturalStringComparer.Instance)
+                .Select(c => c.MainCase).ToArray(),
+            ledger1.Models.OrderBy(m => m.MainCase, NaturalStringComparer.Instance)
+                .Select(m => m.MainCase).ToArray());
+        foreach (IGrouping<string, RawCheckRow> group in analysis.AllRows.GroupBy(r => r.ModelKey, StringComparer.Ordinal))
+        {
+            string[] expectedConfigs = group.Select(r => r.RawConfigKey).Distinct()
+                .OrderBy(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray();
+            AssertSequence(expectedConfigs, ledger1.Models.Single(m => m.Key == group.Key)
+                .Configs.Select(c => c.RawKey).ToArray());
+        }
+        foreach (ModelGroupLedger inactive in ledger1.Models.Where(model =>
+                     !analysis.AllRows.Any(row => string.Equals(row.ModelKey, model.Key, StringComparison.Ordinal))))
+        {
+            AssertEqual(0, inactive.Configs.Count,
+                "a structural main candidate with no active Config rows must not invent default Configs in auto mode");
+        }
+        AssertTrue(ledger1.Models.Any(model => model.Configs.Count == 0),
+            "synthetic fixture includes disabled/remark-only main candidates and shows them without fake Configs");
+        int model5ConfigCount = ledger1.Models.First(m => m.MainCase == "5").Configs.Count;
+        AssertTrue(model5ConfigCount > 0, "automatic Config list for program 5 is populated");
+        int model5Rows = first.PreviewRows.Count(r => r.Model == "主程序 5");
+        int model4OneRows = first.PreviewRows.Count(r => r.Model == "主程序 4" && r.Config == 1);
+        int model4TwoRows = first.PreviewRows.Count(r => r.Model == "主程序 4" && r.Config == 2);
+        int model4FortyRows = first.PreviewRows.Count(r => r.Model == "主程序 4" && r.Config == 40);
+        int model4SelectedRows = model4OneRows + model4TwoRows + model4FortyRows;
+        AssertTrue(model4OneRows > 0 && model4FortyRows > 0, "baseline includes observed Configs 1 and 40");
+
+        // Once Configs are manually maintained, the next run must not overwrite them. Main
+        // programs are still automatic because only the Config list was edited.
+        ProjectLedger pending = ledger1;
+        pending.Scope.ConfigsManual = true;
+        ModelGroupLedger model4 = pending.Models.First(m => m.MainCase == "4");
+        model4.Configs =
+        [
+            new ConfigLaneLedger { RawKey = "1", Lane = 1 },
+            new ConfigLaneLedger { RawKey = "2", Lane = 2 },
+            new ConfigLaneLedger { RawKey = "40", Lane = 40 }
+        ];
         model4.ModelCode = "T1E-手填";
         model4.ModelCodeIsManual = true;
         model4.NormalizeLabel();
-        store.Save(state);
-        CheckOutcome manualCodeRun = service.Run(project, options);
-        AssertTrue(manualCodeRun.PreviewRows.Any(r => r.Model == "T1E-手填"), "engineer-entered model code is used in output");
-        AssertTrue(manualCodeRun.PreviewRows.All(r => r.Model != "主程序 4"), "auto-derived wrapper name is not used");
-        AssertEqual("T1E-手填", store.Load().Projects.Single().Models.First(m => m.MainCase == "4").DisplayName,
-            "manual model code persists");
+        pending.Models.First(m => m.MainCase == "6").Configs.Clear();
+        store.Save(afterFirst);
 
-        var codeState = store.Load();
-        ProjectLedger codeLedger = codeState.Projects.Single();
-        ModelGroupLedger codedModel4 = codeLedger.Models.First(m => m.MainCase == "4");
-        codeLedger.Scope.DisabledModels.Add(codedModel4.Key);
-        store.Save(codeState);
         CheckOutcome second = service.Run(project, options);
-        AssertTrue(second.PreviewRows.All(r => r.Model != "T1E-手填"), "disabled main program number removed from new workbook");
-        AssertTrue(second.PreviewRows.Count < manualCodeRun.PreviewRows.Count, "disabled main program reduced output rows");
-        AssertTrue(store.Load().Projects.Single().Scope.DisabledModels.Contains(codedModel4.Key), "manual program switch persists");
+        AssertEqual(model4SelectedRows + model5Rows, second.PreviewRows.Count,
+            "manual Config lists survive a re-run; untouched program 5 keeps its automatic Configs");
+        AssertTrue(second.PreviewRows.All(r => r.Model != "主程序 6" && r.Model != "T1E-手填" || r.Config is 1 or 2 or 40),
+            "a cleared Config list stays empty and removed Configs stay removed");
+        AssertTrue(second.PreviewRows.Any(r => r.Model == "T1E-手填" && r.Config == 40),
+            "engineer-entered model code is used in output");
+        AssertTrue(second.PreviewRows.All(r => r.Model != "主程序 4"),
+            "wrapper-derived name is not used after engineer fills the code");
+        AssertSequence(["1", "2", "40"], store.Load().Projects.Single()
+            .Models.First(m => m.MainCase == "4").Configs.Select(c => c.RawKey));
+        AssertEqual("T1E-手填", store.Load().Projects.Single()
+            .Models.First(m => m.MainCase == "4").DisplayName, "manual model code persists");
 
-        var state2 = store.Load();
+        LedgerState state2 = store.Load();
         ProjectLedger ledger2 = state2.Projects.Single();
-        ModelGroupLedger model5 = ledger2.Models.First(m => m.MainCase == "5");
-        ConfigLaneLedger config5 = model5.Configs.First(c =>
-            second.PreviewRows.Any(r => r.Model == model5.DisplayName && r.Config == c.Lane));
-        ledger2.Scope.DisabledConfigs[model5.Key] = [config5.RawKey];
+        ModelGroupLedger codedModel4 = ledger2.Models.First(m => m.MainCase == "4");
+        ledger2.Scope.DisabledModels.Add(codedModel4.Key);
         store.Save(state2);
         CheckOutcome third = service.Run(project, options);
-        AssertTrue(third.PreviewRows.All(r =>
-            !(r.Model == model5.DisplayName && r.Config == config5.Lane)), "disabled Config switch removed only that row");
-        AssertTrue(third.PreviewRows.Count < second.PreviewRows.Count, "disabled Config switch reduced output rows");
+        AssertEqual(model5Rows, third.PreviewRows.Count,
+            "disabling main program 4 removes all of its rows");
+        AssertTrue(third.PreviewRows.All(r => r.Model != "T1E-手填"), "disabled main program number removed");
+        AssertTrue(store.Load().Projects.Single().Scope.DisabledModels.Contains(codedModel4.Key),
+            "manual main-program switch persists");
 
-        var state3 = store.Load();
+        LedgerState state3 = store.Load();
         ProjectLedger ledger3 = state3.Projects.Single();
-        ledger3.Scope.DisabledModels.Clear();
-        ledger3.Scope.DisabledConfigs.Clear();
+        ModelGroupLedger model4Enabled = ledger3.Models.First(m => m.MainCase == "4");
+        ledger3.Scope.DisabledModels.Remove(model4Enabled.Key);
+        ledger3.Scope.DisabledConfigs[model4Enabled.Key] = ["2"];
         store.Save(state3);
         CheckOutcome fourth = service.Run(project, options);
-        AssertEqual(first.PreviewRows.Count, fourth.PreviewRows.Count, "re-enabling all switches restores original rows");
-        AssertTrue(fourth.PreviewRows.Any(r => r.Model == "T1E-手填"), "re-enabled model returns with manual code");
-        AssertTrue(fourth.PreviewRows.Any(r => r.Model == model5.DisplayName && r.Config == config5.Lane),
-            "re-enabled Config returns");
+        AssertEqual(model4OneRows + model4FortyRows + model5Rows, fourth.PreviewRows.Count,
+            "re-enabled program 4 minus its disabled Config 2");
+        AssertTrue(fourth.PreviewRows.All(r => !(r.Model == "T1E-手填" && r.Config == 2)),
+            "disabled Config 2 removes only that Config's rows");
+        AssertTrue(fourth.PreviewRows.Any(r => r.Model == "T1E-手填" && r.Config == 1),
+            "other Configs of the same program remain");
 
-        // Simulate a v3 ledger from v1.4.0: auto-derived labels and invented Config 1 for an
-        // unused branch are removed on load; engineer-entered codes remain unsupported there.
-        var oldState = store.Load();
-        oldState.SchemaVersion = 3;
-        ModelGroupLedger oldInactive = oldState.Projects.Single().Models.First(m => m.MainCase == "1");
+        // Re-read after the fourth run: deleting Configs is a manual edit and must stick.
+        LedgerState state4 = store.Load();
+        ProjectLedger ledger4 = state4.Projects.Single();
+        ModelGroupLedger editableModel4 = ledger4.Models.First(m => m.MainCase == "4");
+        editableModel4.Configs.RemoveAll(c => c.RawKey is "2" or "40");
+        ledger4.Scope.DisabledConfigs.Remove(editableModel4.Key);
+        ledger4.Scope.ConfigsManual = true;
+        store.Save(state4);
+        CheckOutcome fifth = service.Run(project, options);
+        AssertEqual(model4OneRows + model5Rows, fifth.PreviewRows.Count,
+            "only the manually kept Config 1 remains for program 4; program 5 keeps automatic Configs");
+        AssertTrue(fifth.PreviewRows.All(r => r.Model != "主程序 6"),
+            "re-run never refills a Config list the engineer explicitly cleared");
+        AssertSequence(["1"], store.Load().Projects.Single()
+            .Models.First(m => m.MainCase == "4").Configs.Select(c => c.RawKey));
+
+        // Old ledgers: v4->v5 clears old auto Configs, then v7 installs the generic preset.
+        // Manual model codes, valid main-program switches and all history survive.
+        LedgerState legacy = store.Load();
+        int savedRunCount = legacy.Projects.Single().Runs.Count;
+        legacy.SchemaVersion = 4;
+        ProjectLedger legacyProject = legacy.Projects.Single();
+        legacyProject.Models.First(m => m.MainCase == "6").Configs =
+        [
+            new ConfigLaneLedger { RawKey = "60", Lane = 60 },
+            new ConfigLaneLedger { RawKey = "61", Lane = 61 }
+        ];
+        legacyProject.Models.First(m => m.MainCase == "4").ModelCode = "T1E-手填";
+        legacyProject.Models.First(m => m.MainCase == "4").ModelCodeIsManual = true;
+        legacyProject.Scope.DisabledModels = [legacyProject.Models.First(m => m.MainCase == "5").Key];
+        legacyProject.Scope.DisabledConfigs[legacyProject.Models.First(m => m.MainCase == "6").Key] = ["61"];
+        store.Save(legacy);
+        LedgerState migrated = store.Load();
+        AssertEqual(LedgerState.CurrentSchemaVersion, migrated.SchemaVersion, "v4 ledger migrates to current schema");
+        ProjectLedger migratedProject = migrated.Projects.Single();
+        AssertEqual(16, migratedProject.Models.Count, "old automatic state receives the 1..16 preset");
+        AssertTrue(migratedProject.Models.All(m => m.Configs.Count == 8),
+            "each preset main program receives the 8 bit-address Configs");
+        AssertEqual(false, migratedProject.Scope.ConfigsManual, "migrated preset stays in automatic mode");
+        AssertSequence(["5"], migratedProject.Scope.DisabledModels.ToArray());
+        AssertTrue(migratedProject.Scope.DisabledModels.Contains("5"), "valid main-program switch survives the migration");
+        AssertEqual("T1E-手填", migratedProject.Models.First(m => m.MainCase == "4").DisplayName,
+            "manual model code is preserved");
+        AssertEqual(savedRunCount, migratedProject.Runs.Count, "all history runs are preserved");
+        AssertEqual(Path.GetFullPath(project), migratedProject.SourcePath, "source path survives migration");
+
+        // v3 chains through v4/v5/v6 into v7: neutral label plus the generic preset.
+        migrated.SchemaVersion = 3;
+        ModelGroupLedger oldInactive = migratedProject.Models.First(m => m.MainCase == "1");
         oldInactive.DisplayName = "1(T15)";
         oldInactive.Configs = [new ConfigLaneLedger { RawKey = "1", Lane = 1 }];
-        oldState.Projects.Single().Models.First(m => m.MainCase == "4").ModelCode = null;
-        oldState.Projects.Single().Models.First(m => m.MainCase == "4").ModelCodeIsManual = false;
-        store.Save(oldState);
-        LedgerState migrated = store.Load();
-        AssertEqual(LedgerState.CurrentSchemaVersion, migrated.SchemaVersion, "v3 ledger migrated to v4");
-        AssertEqual("主程序 1", migrated.Projects.Single().Models.First(m => m.MainCase == "1").DisplayName,
+        store.Save(migrated);
+        LedgerState migratedFromV3 = store.Load();
+        AssertEqual(LedgerState.CurrentSchemaVersion, migratedFromV3.SchemaVersion, "v3 ledger chains to current schema");
+        AssertEqual("主程序 1", migratedFromV3.Projects.Single().Models.First(m => m.MainCase == "1").DisplayName,
             "auto-derived model name replaced by neutral program number");
-        AssertEqual(0, migrated.Projects.Single().Models.First(m => m.MainCase == "1").Configs.Count,
-            "invented placeholder Config1 pruned");
+        AssertEqual(8, migratedFromV3.Projects.Single().Models.First(m => m.MainCase == "1").Configs.Count,
+            "v3 migration ends with the eight default bit-address Configs");
+    }
+    private static void TestScopeVariables()
+    {
+        using var scope = new TempScope("scope-variables");
+        string projectRoot = Path.Combine(scope.Path, "Robot", "CX10_R01");
+        Directory.CreateDirectory(projectRoot);
+        File.WriteAllText(Path.Combine(projectRoot, "MAIN.JBI"),
+            "NOP\r\nSWITCH D100 CASE 7\r\n CALL JOB:P07_CUSTOM\r\nENDSWITCH\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "P07_CUSTOM.JBI"),
+            "NOP\r\nCALL JOB:MID_CONFIG\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "MID_CONFIG.JBI"),
+            "NOP\r\nSWITCH I003 CASE 99\r\n CALL JOB:CONFIG\r\nENDSWITCH\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "CONFIG.JBI"),
+            "NOP\r\nSWITCH D200 CASE 9\r\n CALL JOB:WELD_A\r\nCASE 12\r\n CALL JOB:WELD_B\r\nENDSWITCH\r\n",
+            Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "WELD_A.JBI"),
+            "SVSPOTMOV\r\nSVSPOTMOV\r\nSVSPOTMOV\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "WELD_B.JBI"),
+            "SVSPOTMOV\r\nSVSPOTMOV\r\nSVSPOTMOV\r\nSVSPOTMOV\r\nSVSPOTMOV\r\n", Encoding.ASCII);
+
+        // Defaults stay I001/I003: the legacy I003=99 still wins, so both D200 branches fold into 99.
+        AssertEqual("I001", ScopeVariableNames.Default.MainProgramVariable, "default main variable");
+        AssertEqual("I003", ScopeVariableNames.Default.ConfigVariable, "default Config variable");
+        ScopeVariableNames normalized = new ScopeVariableNames(" d100 ", "d200").Normalize();
+        AssertEqual("D100", normalized.MainProgramVariable, "main variable normalized to uppercase");
+        AssertEqual("D200", normalized.ConfigVariable, "Config variable normalized to uppercase");
+        ScopeVariableNames fallback = new ScopeVariableNames("D100", "d100").Normalize();
+        AssertEqual("I003", fallback.ConfigVariable, "equal variable names fall back to the default Config variable");
+        AssertTrue(!ScopeVariableNames.IsValidVariableName("D 100"), "whitespace is not a valid variable name");
+        AssertTrue(!ScopeVariableNames.IsValidVariableName(""), "empty is not a valid variable name");
+
+        var analyzer = new ProjectAnalyzer();
+        ProjectAnalysis defaultAnalysis = analyzer.Analyze(projectRoot);
+        AssertEqual(1, defaultAnalysis.AllRows.Count(), "default variables fold both D200 branches into I003=99");
+        AssertEqual("99", defaultAnalysis.AllRows.Single().RawConfigKey, "default Config key");
+        AssertEqual(8, defaultAnalysis.AllRows.Single().SpotCount, "default variables aggregate both branches");
+        AssertEqual(0, ProjectAnalyzer.DiscoverModelCatalog(projectRoot).Count,
+            "default candidate scan does not pretend D100 is I001");
+        AssertEqual("7", ProjectAnalyzer.DiscoverModelCatalog(projectRoot, "D100").Single().MainCase,
+            "candidate scan follows the configured main-program variable");
+
+        var custom = new ScopeVariableNames("D100", "D200");
+        ProjectAnalysis customAnalysis = analyzer.Analyze(
+            projectRoot, variableSelector: _ => custom);
+        AssertSequence(["9", "12"], customAnalysis.AllRows.Select(r => r.RawConfigKey).ToArray());
+        AssertEqual(3, customAnalysis.AllRows.Single(r => r.RawConfigKey == "9").SpotCount, "D200=9 count");
+        AssertEqual(5, customAnalysis.AllRows.Single(r => r.RawConfigKey == "12").SpotCount, "D200=12 count");
+        AssertTrue(customAnalysis.AllRows.All(r => r.MainCase == "7"), "D100=7 is the main program number");
+        AssertEqual("7", customAnalysis.ModelCatalog.Single().MainCase, "catalog uses D100 for the model");
+        string branch9 = customAnalysis.AllRows.Single(r => r.RawConfigKey == "9").OriginalBranch;
+        AssertTrue(branch9.Contains("I003=99", StringComparison.Ordinal) &&
+                   branch9.Contains("D200=9", StringComparison.Ordinal),
+            "original decision chain is retained");
+
+        // First import with defaults auto-fills the observed Config 99. The engineer then
+        // changes the variable names and explicitly replaces the Config list with 9/12.
+        string output = Path.Combine(scope.Path, "out");
+        string statePath = Path.Combine(scope.Path, "state.json");
+        var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "CX10" };
+        CheckOutcome defaultRun = new CheckService(() => Offset(2026, 12, 21, 10, 0, 0))
+            .Run(projectRoot, options);
+        AssertEqual(99, defaultRun.PreviewRows.Single().Config, "default variables auto-fill observed Config 99");
+        var store = new LedgerStore(statePath);
+        LedgerState state = store.Load();
+        ProjectLedger project = state.Projects.Single();
+        AssertEqual("I001", project.Scope.MainProgramVariable, "new project starts with I001");
+        AssertEqual("I003", project.Scope.ConfigVariable, "new project starts with I003");
+        project.Scope.MainProgramVariable = "D100";
+        project.Scope.ConfigVariable = "D200";
+        project.Scope.ConfigsManual = true;
+        ModelGroupLedger model7 = project.Models.Single(m => m.MainCase == "7");
+        model7.Configs =
+        [
+            new ConfigLaneLedger { RawKey = "9", Lane = 9 },
+            new ConfigLaneLedger { RawKey = "12", Lane = 12 }
+        ];
+        store.Save(state);
+
+        var signals = new List<WorkflowSignal>();
+        var service = new CheckService(() => Offset(2026, 12, 21, 10, 1, 0));
+        CheckOutcome first = service.Run(projectRoot, options, workflow: new InlineProgress<WorkflowSignal>(signals.Add));
+        AssertEqual(2, first.PreviewRows.Count, "custom variable run emits D200=9 and D200=12");
+        AssertEqual(3, first.PreviewRows.Single(r => r.Config == 9).Count, "preview D200=9 count");
+        AssertEqual(5, first.PreviewRows.Single(r => r.Config == 12).Count, "preview D200=12 count");
+        string switchDetail = signals.First(s => s.StepId == WorkflowStepIds.SwitchCases).Detail ?? "";
+        AssertTrue(switchDetail.Contains("D100", StringComparison.Ordinal) &&
+                   switchDetail.Contains("D200", StringComparison.Ordinal),
+            "workflow step 06 reports the actual configured variable names");
+        string audit = File.ReadAllText(first.AuditPath);
+        AssertTrue(audit.Contains("\"主程序号\": \"D100\"", StringComparison.Ordinal) &&
+                   audit.Contains("\"Config\": \"D200\"", StringComparison.Ordinal),
+            "audit records the configured variable names");
+        AssertTrue(audit.Contains("D200=9", StringComparison.Ordinal), "audit branch labels use D200");
+
+        LedgerState saved = store.Load();
+        ProjectScopeSettings savedScope = saved.Projects.Single().Scope;
+        AssertEqual("D100", savedScope.MainProgramVariable, "main variable persists");
+        AssertEqual("D200", savedScope.ConfigVariable, "Config variable persists");
+
+        // Reopening and re-running must apply the persisted variable names before analysis.
+        savedScope.DisabledConfigs[model7.Key] = ["12"];
+        store.Save(saved);
+        CheckOutcome second = service.Run(projectRoot, options);
+        AssertEqual(1, second.PreviewRows.Count, "persisted D100/D200 names drive the next run");
+        AssertEqual(9, second.PreviewRows[0].Config, "only D200=9 remains enabled");
+        AssertEqual(3, second.PreviewRows[0].Count, "D200=9 count after reload");
+    }
+
+    private static void TestStaticAnalysisRules()
+    {
+        using var scope = new TempScope("static-rules");
+
+        // Defaults preserve the existing Yaskawa vocabulary.
+        StaticAnalysisRules defaults = StaticAnalysisRules.Default;
+        AssertEqual("CALL", defaults.CallKeyword, "default call keyword");
+        AssertEqual("SWITCH", defaults.SwitchKeyword, "default switch keyword");
+        AssertEqual("CASE", defaults.CaseKeyword, "default case keyword");
+        AssertEqual("DEFAULT", defaults.DefaultKeyword, "default branch keyword");
+        AssertEqual("ENDSWITCH", defaults.EndSwitchKeyword, "default end-switch keyword");
+        AssertSequence(["SVSPOTMOV"], defaults.CountInstructions);
+        AssertSequence(["'", "COMM"], defaults.CommentPrefixes);
+        AssertTrue(defaults.IsCommentLine("' CALL JOB:HIDDEN"), "apostrophe is a default comment prefix");
+        AssertTrue(defaults.IsCommentLine("COMM CALL JOB:HIDDEN"), "COMM is a default comment prefix");
+        AssertTrue(!defaults.IsCommentLine("COMMENTED"), "COMM requires a word boundary");
+        AssertTrue(!StaticAnalysisRules.IsValidKeyword("SV SPOT"), "keyword cannot contain whitespace");
+
+        // More count instructions and different comment prefixes apply line by line.
+        string countFile = Path.Combine(scope.Path, "COUNT.JBI");
+        File.WriteAllText(countFile, string.Join("\r\n",
+        [
+            "NOP",
+            "SVSPOTMOV",
+            "SPOT_A 100",
+            "SPOT_B EXTRA",
+            "SPOT_AX",
+            "// SPOT_A",
+            "; SPOT_B",
+            "COMM SPOT_A",
+            "' SPOT_A",
+            "CALL JOB:CHILD",
+            "// CALL JOB:COMMENTED",
+            "COMM CALL JOB:DISABLED",
+            "; CALL JOB:SEMI_ACTIVE"
+        ]), Encoding.ASCII);
+        var customCountRules = new StaticAnalysisRules
+        {
+            CountInstructions = ["SVSPOTMOV", "SPOT_A", "spot_b"],
+            CommentPrefixes = ["'", "COMM", "//"]
+        };
+        ParsedJbi customCounts = JbiParser.Parse(countFile, customCountRules);
+        AssertEqual(3, customCounts.SpotCount,
+            "SVSPOTMOV plus two added instructions count; SPOT_AX, disabled and different-prefix lines do not");
+        AssertSequence(["CHILD.JBI", "SEMI_ACTIVE.JBI"], customCounts.Calls.Select(c => c.JobName).ToArray());
+        AssertEqual(1, JbiParser.Parse(countFile).SpotCount, "default rules still count only SVSPOTMOV");
+
+        // All five control-flow roles are configurable for other controller dialects.
+        string dialectFile = Path.Combine(scope.Path, "DIALECT.JBI");
+        File.WriteAllText(dialectFile, string.Join("\r\n",
+        [
+            "SELECT I001",
+            "  WHEN 7",
+            "    DO JOB:CHILD",
+            "  OTHERWISE",
+            "    DO JOB:OTHER",
+            "ENDSELECT",
+            "SPOT_X"
+        ]), Encoding.ASCII);
+        var dialectRules = new StaticAnalysisRules
+        {
+            CallKeyword = "DO",
+            SwitchKeyword = "SELECT",
+            CaseKeyword = "WHEN",
+            DefaultKeyword = "OTHERWISE",
+            EndSwitchKeyword = "ENDSELECT",
+            CountInstructions = ["SPOT_X"]
+        };
+        ParsedJbi dialect = JbiParser.Parse(dialectFile, dialectRules);
+        AssertEqual(1, dialect.SpotCount, "renamed count instruction is recognized");
+        AssertEqual(2, dialect.Calls.Count, "renamed call keyword is recognized");
+        AssertEqual("CHILD.JBI", dialect.Calls[0].JobName, "renamed call target");
+        AssertEqual("I001=7", string.Join(";", dialect.Calls[0].Decisions), "renamed switch/case decision");
+        AssertEqual("OTHER.JBI", dialect.Calls[1].JobName, "renamed default branch call");
+        AssertEqual(0, dialect.Calls[1].Decisions.Count, "renamed default clears the CASE value");
+
+        // Normalization is defensive: invalid tokens fall back, duplicates collapse.
+        StaticAnalysisRules normalized = new StaticAnalysisRules
+        {
+            CallKeyword = " call ",
+            SwitchKeyword = "not valid",
+            CountInstructions = [" spot_a ", "SPOT_A", "bad value"],
+            CommentPrefixes = ["//", "//", "   "]
+        }.CloneNormalized();
+        AssertEqual("CALL", normalized.CallKeyword, "keyword normalized to uppercase");
+        AssertEqual("SWITCH", normalized.SwitchKeyword, "invalid keyword falls back to default");
+        AssertSequence(["SPOT_A"], normalized.CountInstructions);
+        AssertSequence(["//"], normalized.CommentPrefixes);
+
+        // End-to-end: the analyzer consumes the configured rules, and CheckService reloads the
+        // per-project rule set from state before the next run.
+        string projectRoot = Path.Combine(scope.Path, "Robot", "WX10_R01");
+        Directory.CreateDirectory(projectRoot);
+        File.WriteAllText(Path.Combine(projectRoot, "MAIN.JBI"),
+            "NOP\r\nCALL JOB:WRAP\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(projectRoot, "WRAP.JBI"),
+            "NOP\r\nSVSPOTMOV\r\nSPOT_A\r\nSPOT_B\r\nSPOT_A\r\n// CALL JOB:NOT_FOLLOWED\r\n",
+            Encoding.ASCII);
+        StaticAnalysisRules persistedRules = new()
+        {
+            CountInstructions = ["SPOT_A", "SPOT_B"],
+            CommentPrefixes = ["'", "COMM", "//"]
+        };
+        ProjectAnalysis customAnalysis = new ProjectAnalyzer().Analyze(
+            projectRoot, rulesSelector: _ => persistedRules);
+        RawCheckRow customRow = customAnalysis.AllRows.Single();
+        AssertEqual(3, customRow.SpotCount, "analyzer uses the added count instructions");
+        AssertTrue(customAnalysis.Diagnostics.All(d => d.Code != "MissingJob"),
+            "analyzer honors the added comment prefix and does not follow // CALL");
+        AssertEqual(1, new ProjectAnalyzer().Analyze(projectRoot).AllRows.Single().SpotCount,
+            "default analyzer behavior is unchanged");
+
+        string output = Path.Combine(scope.Path, "out");
+        string statePath = Path.Combine(scope.Path, "state.json");
+        var options = new CheckOptions { OutputDirectory = output, StatePath = statePath, LineName = "WX10" };
+        var setup = new CheckService(() => Offset(2026, 12, 21, 11, 0, 0));
+        CheckOutcome baseline = setup.Run(projectRoot, options);
+        AssertEqual(1, baseline.PreviewRows.Single().Count, "default rule run uses SVSPOTMOV");
+        var store = new LedgerStore(statePath);
+        LedgerState state = store.Load();
+        ProjectLedger project = state.Projects.Single();
+        AssertSequence(["SVSPOTMOV"], project.Scope.AnalysisRules.CountInstructions);
+        project.Scope.AnalysisRules = persistedRules;
+        AssertSequence(["1"], project.Models.Single().Configs.Select(c => c.RawKey).ToArray());
+        AssertTrue(project.Scope.ConfigsManual == false, "default Config auto-fill stays automatic");
+        store.Save(state);
+
+        var signals = new List<WorkflowSignal>();
+        CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 21, 11, 1, 0)).Run(
+            projectRoot, options, workflow: new InlineProgress<WorkflowSignal>(signals.Add));
+        AssertEqual(1, outcome.PreviewRows.Count, "custom rules still form one check row");
+        AssertEqual(3, outcome.PreviewRows[0].Count, "persisted custom count instructions drive the next run");
+        string parseDetail = signals.First(s => s.StepId == WorkflowStepIds.ParseMain).Detail ?? "";
+        AssertTrue(parseDetail.Contains("SPOT_A", StringComparison.Ordinal) &&
+                   parseDetail.Contains("SPOT_B", StringComparison.Ordinal) &&
+                   parseDetail.Contains("//", StringComparison.Ordinal),
+            "workflow detail reports the active count instructions and comment prefixes");
+        string audit = File.ReadAllText(outcome.AuditPath);
+        AssertTrue(audit.Contains("\"计数指令\"", StringComparison.Ordinal) &&
+                   audit.Contains("SPOT_A", StringComparison.Ordinal) &&
+                   audit.Contains("\"注释或禁用前缀\"", StringComparison.Ordinal) &&
+                   audit.Contains("\"//\"", StringComparison.Ordinal),
+            "audit records the applied static-analysis rules");
+        ProjectScopeSettings savedScope = store.Load().Projects.Single().Scope;
+        AssertSequence(["SPOT_A", "SPOT_B"], savedScope.AnalysisRules.CountInstructions);
+        AssertSequence(["'", "COMM", "//"], savedScope.AnalysisRules.CommentPrefixes);
+
+        // v5 ledgers have no rules property; migration must keep the project and supply defaults.
+        string legacyPath = Path.Combine(scope.Path, "legacy-v5.json");
+        var legacyStore = new LedgerStore(legacyPath);
+        LedgerState legacy = new() { SchemaVersion = 5 };
+        legacy.Projects.Add(new ProjectLedger { LineName = "LEGACY" });
+        legacyStore.Save(legacy);
+        LedgerState upgraded = legacyStore.Load();
+        AssertEqual(LedgerState.CurrentSchemaVersion, upgraded.SchemaVersion, "v5 ledger migrates to current schema");
+        AssertEqual("LEGACY", upgraded.Projects.Single().LineName, "v5 project is retained");
+        AssertSequence(["SVSPOTMOV"], upgraded.Projects.Single().Scope.AnalysisRules.CountInstructions);
+        AssertSequence(["'", "COMM"], upgraded.Projects.Single().Scope.AnalysisRules.CommentPrefixes);
     }
 
     private static void TestZipAndInvalidInput()
@@ -515,8 +905,10 @@ internal static class Program
         string zipPath = Path.Combine(scope.Path, "robot-project.zip");
         ZipFile.CreateFromDirectory(project, zipPath, CompressionLevel.Fastest, includeBaseDirectory: true);
         string output = Path.Combine(scope.Path, "out");
+        string zipState = Path.Combine(scope.Path, "zip-state.json");
+        PrepareAllConfigs(project, zipState, output);
         var outcome = new CheckService(() => Offset(2026, 12, 19, 11, 0, 0)).Run(
-            zipPath, new CheckOptions { OutputDirectory = output, StatePath = Path.Combine(scope.Path, "zip-state.json") });
+            zipPath, new CheckOptions { OutputDirectory = output, StatePath = zipState });
         AssertEqual(1, outcome.Statistics.StationCount, "zip station");
         AssertEqual(1, outcome.Statistics.RobotCount, "zip robot");
         AssertTrue(File.Exists(outcome.WorkbookPath), "zip result written");
@@ -530,6 +922,19 @@ internal static class Program
         AssertThrows<WeldInputException>(() => InputResolver.Prepare(xlsx), "Excel 核对表");
     }
 
+    /// <summary>
+    /// Kept as a no-op call site for the older tests: v7 automatically fills every observed
+    /// Config on the first run when the engineer has not explicitly maintained the list.
+    /// </summary>
+    private static void PrepareAllConfigs(
+        string projectPath, string statePath, string outputDirectory, string? lineName = null)
+    {
+        // Intentionally empty: automatic scope filling replaces the former test fixture setup.
+        _ = projectPath;
+        _ = statePath;
+        _ = outputDirectory;
+        _ = lineName;
+    }
     private static string CreateSyntheticProject(string tempRoot, params (string Folder, bool RemovePhevWeld)[] robots)
     {
         string source = Path.Combine(_repoRoot, "upstream", "Robot", "UB10R1");
@@ -562,6 +967,68 @@ internal static class Program
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination, overwrite: false);
         }
+    }
+
+    private static void TestRenameMigration()
+    {
+        using var temp = new TempScope("rename-migration");
+        string statePath = Path.Combine(temp.Path, "state.json");
+        var store = new LedgerStore(statePath);
+        string oldDefault = CheckService.LegacyDefaultOutputDirectory;
+        string newDefault = CheckService.DefaultOutputDirectory;
+        AssertTrue(oldDefault.EndsWith(Path.Combine("焊点清点台", "核对结果"), StringComparison.Ordinal),
+            "legacy default keeps the old product folder");
+        AssertTrue(newDefault.EndsWith(Path.Combine(AppInfo.ProductName, "核对结果"), StringComparison.Ordinal),
+            "new default uses the renamed product folder");
+
+        string historyPath = Path.Combine(oldDefault, "历史核对表.xlsx");
+        store.Save(new LedgerState { OutputDirectory = oldDefault, LastWorkbookPath = historyPath });
+        LedgerState migrated = store.Load();
+        AssertEqual(newDefault, migrated.OutputDirectory, "legacy default output directory migrated");
+        AssertEqual(historyPath, migrated.LastWorkbookPath, "historical workbook path is not rewritten");
+
+        string custom = Path.Combine(temp.Path, "现场自定义输出");
+        store.Save(new LedgerState { OutputDirectory = custom });
+        AssertEqual(custom, store.Load().OutputDirectory, "custom output directory is preserved");
+    }
+
+    private static void AssertOnlyDataRangeLocked(XlsxSheet sheet, string dataRange, string unlockedReference)
+    {
+        AssertTrue(sheet.IsProtected, $"{sheet.Name}: worksheet protection enabled");
+        AssertEqual(0, sheet.EditableRanges.Count, $"{sheet.Name}: no Allow Edit Range may bypass cell protection");
+        AssertTrue(!sheet.DefaultCellLocked, $"{sheet.Name}: unused cells use the unlocked default style");
+        string[] corners = dataRange.Split(':');
+        (int startCol, int startRow) = ParseCellReference(corners[0]);
+        (int endCol, int endRow) = ParseCellReference(corners[1]);
+        int lockedInRange = 0;
+        foreach ((string reference, bool locked) in sheet.CellLockStates)
+        {
+            (int col, int row) = ParseCellReference(reference);
+            bool inside = col >= startCol && col <= endCol && row >= startRow && row <= endRow;
+            AssertEqual(inside, locked, $"{sheet.Name}!{reference} locked state");
+            if (inside) lockedInRange++;
+        }
+        int expectedCells = (endCol - startCol + 1) * (endRow - startRow + 1);
+        AssertEqual(expectedCells, lockedInRange, $"{sheet.Name}: every data-range cell is explicitly locked");
+        AssertTrue(sheet.IsCellLocked(corners[0]), $"{sheet.Name}: first data cell locked");
+        AssertTrue(!sheet.IsCellLocked(unlockedReference), $"{sheet.Name}: unused cell outside data range unlocked");
+        AssertTrue(!sheet.IsCellLocked("A1"), $"{sheet.Name}: header cell unlocked");
+        int footerRow = sheet.Cells.Keys
+            .Select(reference => ParseCellReference(reference).Row)
+            .Max();
+        AssertTrue(!sheet.IsCellLocked($"A{footerRow}"), $"{sheet.Name}: footer cell unlocked");
+    }
+
+    private static (int Column, int Row) ParseCellReference(string reference)
+    {
+        int index = 0;
+        int column = 0;
+        while (index < reference.Length && char.IsLetter(reference[index]))
+        {
+            column = column * 26 + (char.ToUpperInvariant(reference[index]) - 'A' + 1);
+            index++;
+        }
+        return (column, int.Parse(reference[index..], CultureInfo.InvariantCulture));
     }
 
     private static string FindRepoRoot()

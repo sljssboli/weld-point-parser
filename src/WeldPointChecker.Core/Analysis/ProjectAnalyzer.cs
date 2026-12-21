@@ -7,7 +7,8 @@ namespace WeldPointChecker.Core.Analysis;
 
 /// <summary>
 /// Traces every active CALL path starting at MAIN.JBI. Each path accumulates the active
-/// SWITCH/CASE choices, the reached welding programs, and their SVSPOTMOV counts.
+/// configured SWITCH/CASE choices, the reached welding programs, and the configured
+/// count-instruction totals.
 /// </summary>
 public sealed class ProjectAnalyzer
 {
@@ -16,18 +17,23 @@ public sealed class ProjectAnalyzer
         @"^P\d+[_\-\s]+(.+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Lightweight startup refresh: only enumerate the real MAIN/I001 model choices.</summary>
-    public static IReadOnlyList<ScopeModelCandidate> DiscoverModelCatalog(string projectRoot)
+    /// <summary>Lightweight startup refresh: enumerate the configured main-program variable's choices.</summary>
+    public static IReadOnlyList<ScopeModelCandidate> DiscoverModelCatalog(
+        string projectRoot,
+        string? mainProgramVariable = null,
+        StaticAnalysisRules? rules = null)
     {
         IReadOnlyList<RobotRoot> roots = RobotDiscovery.Discover(Path.GetFullPath(projectRoot));
-        return ScopeCatalogScanner.Discover(roots);
+        return ScopeCatalogScanner.Discover(roots, mainProgramVariable, rules);
     }
 
     public ProjectAnalysis Analyze(
         string projectRoot,
         IProgress<string>? progress = null,
         CancellationToken cancellationToken = default,
-        IProgress<WorkflowSignal>? workflow = null)
+        IProgress<WorkflowSignal>? workflow = null,
+        Func<IReadOnlyList<RobotRoot>, ScopeVariableNames>? variableSelector = null,
+        Func<IReadOnlyList<RobotRoot>, StaticAnalysisRules>? rulesSelector = null)
     {
         string root = Path.GetFullPath(projectRoot);
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.LocateMain, "正在扫描工程目录，定位 MAIN.JBI …"));
@@ -41,10 +47,15 @@ public sealed class ProjectAnalyzer
         string stationPreview = string.Join("、", stations.Take(5)) + (stations.Length > 5 ? "…" : "");
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.Discover,
             $"{roots.Count} 台机器人 · {stations.Length} 个工位（{stationPreview}）"));
+        ScopeVariableNames variables = (variableSelector?.Invoke(roots) ?? ScopeVariableNames.Default).Normalize();
+        StaticAnalysisRules rules = (rulesSelector?.Invoke(roots) ?? StaticAnalysisRules.Default).CloneNormalized();
+        string countInstructionLabel = string.Join(" / ", rules.CountInstructions);
+        workflow?.Report(new WorkflowSignal(WorkflowStepIds.ParseMain,
+            $"变量名：主程序号 {variables.MainProgramVariable} · Config {variables.ConfigVariable} · " +
+            $"计数指令 {countInstructionLabel} · 注释前缀 {string.Join(" / ", rules.CommentPrefixes)} · " +
+            $"读取 {roots.Count} 个 MAIN.JBI 主程序"));
         var rawRobots = new List<RobotAnalysis>();
 
-        workflow?.Report(new WorkflowSignal(WorkflowStepIds.ParseMain,
-            $"准备读取 {roots.Count} 个 MAIN.JBI 主程序"));
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
             $"沿 CALL 追踪 {roots.Count} 台机器人的调用链 …"));
         for (int rootIndex = 0; rootIndex < roots.Count; rootIndex++)
@@ -54,7 +65,7 @@ public sealed class ProjectAnalyzer
             progress?.Report($"正在追踪 {robotRoot.Station} / {robotRoot.RobotName} …");
             workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
                 $"正在追踪 {rootIndex + 1}/{roots.Count}：{robotRoot.Station} / {robotRoot.RobotName}"));
-            RobotAnalysis result = new RobotTracer(robotRoot).Trace(cancellationToken);
+            RobotAnalysis result = new RobotTracer(robotRoot, variables, rules).Trace(cancellationToken);
             rawRobots.Add(result);
         }
 
@@ -67,14 +78,14 @@ public sealed class ProjectAnalyzer
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.TraceCalls,
             $"已追踪 {roots.Count} 台机器人 · 到达 {rawRows.Count} 条配置分支"));
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.SwitchCases,
-            $"I001 主车型 {mainCases} · I003 Config 值 {configCases}" +
+            $"{variables.MainProgramVariable} 主程序号 {mainCases} · {variables.ConfigVariable} Config 值 {configCases}" +
             (rawRows.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal).Count() > 12 ? "…" : "")));
         int weldPrograms = rawRows.SelectMany(r => r.WeldPrograms)
             .Select(h => h.ProgramName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.WeldProgram,
-            $"识别到 {weldPrograms} 个含 SVSPOTMOV 的焊接程序"));
+            $"识别到 {weldPrograms} 个含计数指令（{countInstructionLabel}）的焊接程序"));
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.SpotCount,
-            $"按 SVSPOTMOV 汇总 {rawRows.Count} 条车型 / Config 行"));
+            $"按计数指令（{countInstructionLabel}）汇总 {rawRows.Count} 条车型 / Config 行"));
 
         Dictionary<string, string> canonicalNames = BuildCanonicalModelNames(rawRobots);
         var included = new List<RobotAnalysis>();
@@ -111,7 +122,7 @@ public sealed class ProjectAnalyzer
             string message = missingCount >= 5
                 ? $"{rawRobot.Station} / {rawRobot.RobotName}：未生成任何核对行，已跳过写入工作表。" +
                   $"生产调用链缺少多个子程序（{missingCount} 处缺失提示），无法确认焊点数，请先补全对应 JBI。"
-                : $"{rawRobot.Station} / {rawRobot.RobotName}：沿 MAIN.JBI 未到达有效的 SVSPOTMOV 焊接程序，" +
+                : $"{rawRobot.Station} / {rawRobot.RobotName}：沿 MAIN.JBI 未到达含有效计数指令（{countInstructionLabel}）的焊接程序，" +
                   "未写入焊点核对表。" +
                   (missingCount > 0 ? $"另有 {missingCount} 处缺失子程序提示，详见核对明细 JSON。" : "");
             diagnostics.Add(new AnalysisDiagnostic(
@@ -122,7 +133,8 @@ public sealed class ProjectAnalyzer
 
         progress?.Report(
             $"调用链追踪完成：扫描 {rawRobots.Count} 台机器人，{included.Count} 台形成焊点行，共 {included.Sum(r => r.Rows.Count)} 条配置分支");
-        var catalog = ScopeCatalogScanner.Discover(roots).ToDictionary(c => c.ModelKey, StringComparer.Ordinal);
+        var catalog = ScopeCatalogScanner.Discover(roots, variables.MainProgramVariable)
+            .ToDictionary(c => c.ModelKey, StringComparer.Ordinal);
         foreach (RobotAnalysis robot in included)
         {
             foreach (RawCheckRow row in robot.Rows)
@@ -171,9 +183,9 @@ public sealed class ProjectAnalyzer
         return result;
     }
 
-    private sealed class RobotTracer(RobotRoot root)
+    private sealed class RobotTracer(RobotRoot root, ScopeVariableNames variables, StaticAnalysisRules rules)
     {
-        private readonly ProgramCatalog _catalog = new(root.RootPath);
+        private readonly ProgramCatalog _catalog = new(root.RootPath, rules);
         private readonly List<AnalysisDiagnostic> _diagnostics = [];
         private readonly HashSet<string> _seenDiagnostics = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Aggregate> _aggregates = new(StringComparer.Ordinal);
@@ -242,7 +254,7 @@ public sealed class ProjectAnalyzer
             if (state.Program.SpotCount > 0)
             {
                 ModelInfo hitModel = state.Model ?? DefaultModel;
-                ConfigSelection selectedConfig = SelectConfig(state.ConfigDecisions);
+                ConfigSelection selectedConfig = SelectConfig(state.ConfigDecisions, variables);
                 string hitAggregateKey = hitModel.Key + "\u001E" + selectedConfig.RawKey;
                 if (!_aggregates.TryGetValue(hitAggregateKey, out Aggregate? hitAggregate))
                 {
@@ -324,18 +336,44 @@ public sealed class ProjectAnalyzer
                 var config = new List<CaseDecision>(state.ConfigDecisions);
                 if (depth == 0)
                 {
-                    // The switch directly inside MAIN selects the main car model. Any additional
-                    // active switch inside the same branch contributes to the configuration key.
-                    if (call.Decisions.Count > 0)
+                    // The configured main-program variable (I001 by default) selects the main
+                    // program number. Any other active decision in the same branch contributes
+                    // to the config candidates.
+                    int modelDecisionIndex = FindMainDecisionIndex(call.Decisions, variables);
+                    if (modelDecisionIndex < 0 &&
+                        variables.MainProgramVariable.Equals(
+                            ScopeVariableNames.DefaultMainProgramVariable, StringComparison.OrdinalIgnoreCase) &&
+                        call.Decisions.Count > 0)
                     {
-                        CaseDecision modelDecision = call.Decisions[0];
+                        // Historical compatibility for frameworks without I001 in the first
+                        // decision chain: the first active decision still selects the model.
+                        modelDecisionIndex = 0;
+                    }
+                    if (modelDecisionIndex >= 0)
+                    {
+                        CaseDecision modelDecision = call.Decisions[modelDecisionIndex];
                         string modelName = DeriveModelName(call.JobName);
                         model = new ModelInfo(
                             modelDecision.Value,
                             modelName,
                             ModelIdentity.MakeKey(modelDecision.Value, modelName),
                             ModelIdentity.MakeDisplayName(modelDecision.Value, modelName));
-                        config.AddRange(call.Decisions.Skip(1));
+                        for (int i = 0; i < call.Decisions.Count; i++)
+                            if (i != modelDecisionIndex) config.Add(call.Decisions[i]);
+                    }
+                    else
+                    {
+                        config.AddRange(call.Decisions);
+                        if (call.Decisions.Count > 0 &&
+                            !variables.MainProgramVariable.Equals(
+                                ScopeVariableNames.DefaultMainProgramVariable, StringComparison.OrdinalIgnoreCase))
+                        {
+                            AddDiagnostic(
+                                "MainVariableNotFound",
+                                $"MAIN 调用 {call.JobName} 的分支条件中未找到主程序号变量 {variables.MainProgramVariable}，按默认主程序记录。",
+                                state.Program.FileName,
+                                call.LineNumber);
+                        }
                     }
                 }
                 else
@@ -378,26 +416,41 @@ public sealed class ProjectAnalyzer
             return string.IsNullOrWhiteSpace(stem) ? "Main" : stem;
         }
 
+        private static int FindMainDecisionIndex(
+            IReadOnlyList<CaseDecision> decisions, ScopeVariableNames variables)
+        {
+            for (int i = decisions.Count - 1; i >= 0; i--)
+            {
+                if (decisions[i].SwitchVariable.Equals(
+                        variables.MainProgramVariable, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return -1;
+        }
+
         /// <summary>
-        /// The car-model SWITCH (I001) selects MAIN_CASE. The nested car-configuration SWITCH
-        /// is I003 on these Yaskawa projects; its CASE value is the Config shown by the real
-        /// UB workbooks (1,2,4,8… / 50… / 60…). I002 is an outer gripper/drop routing choice
-        /// (120/121) and must not split one configuration into two rows. Models that directly
-        /// call a single welding path without I003 are assigned to the first configuration (1),
-        /// matching the existing UB workbooks (e.g. UB60 T1E).
+        /// The configured main-program variable (I001 by default) selects MAIN_CASE. The
+        /// configured Config variable (I003 by default) supplies Config's CASE value. I002 is
+        /// an outer gripper/drop routing choice (120/121) and must not split one configuration
+        /// into two rows. With the default Config variable, a model that directly calls a
+        /// single welding path without I003 is still assigned to Config 1; a custom Config
+        /// variable is read strictly by its configured name.
         /// </summary>
-        private static ConfigSelection SelectConfig(IReadOnlyList<CaseDecision> decisions)
+        private static ConfigSelection SelectConfig(
+            IReadOnlyList<CaseDecision> decisions, ScopeVariableNames variables)
         {
             string original = decisions.Count == 0
                 ? "默认"
                 : string.Join(";", decisions.Select(d => d.ToString()));
             CaseDecision? chosen = decisions.LastOrDefault(d =>
-                d.SwitchVariable.Equals("I003", StringComparison.OrdinalIgnoreCase));
-            if (chosen is null)
+                d.SwitchVariable.Equals(variables.ConfigVariable, StringComparison.OrdinalIgnoreCase));
+            if (chosen is null &&
+                variables.ConfigVariable.Equals(
+                    ScopeVariableNames.DefaultConfigVariable, StringComparison.OrdinalIgnoreCase))
             {
                 chosen = decisions.LastOrDefault(d =>
                     !d.SwitchVariable.Equals("I002", StringComparison.OrdinalIgnoreCase) &&
-                    !d.SwitchVariable.Equals("I001", StringComparison.OrdinalIgnoreCase));
+                    !d.SwitchVariable.Equals(variables.MainProgramVariable, StringComparison.OrdinalIgnoreCase));
             }
             int code = 1;
             if (chosen is not null &&
@@ -443,13 +496,15 @@ public sealed class ProjectAnalyzer
     private sealed class ProgramCatalog
     {
         private readonly string _root;
+        private readonly StaticAnalysisRules _rules;
         private readonly Dictionary<string, string> _byRelative = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, List<string>> _byFileName = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ParsedJbi> _cache = new(StringComparer.OrdinalIgnoreCase);
 
-        public ProgramCatalog(string root)
+        public ProgramCatalog(string root, StaticAnalysisRules rules)
         {
             _root = Path.GetFullPath(root);
+            _rules = rules;
             var options = new EnumerationOptions
             {
                 RecurseSubdirectories = true,
@@ -491,7 +546,7 @@ public sealed class ProjectAnalyzer
             string key = Path.GetFullPath(fullPath);
             if (!_cache.TryGetValue(key, out ParsedJbi? parsed))
             {
-                parsed = JbiParser.Parse(key);
+                parsed = JbiParser.Parse(key, _rules);
                 _cache[key] = parsed;
             }
             return parsed;

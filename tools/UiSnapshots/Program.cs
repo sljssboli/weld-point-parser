@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WeldPointChecker.App;
+using WeldPointChecker.Core.Analysis;
 using WeldPointChecker.Core.Workflow;
 
 namespace UiSnapshots;
@@ -55,6 +56,10 @@ internal static class Program
         };
         window.Show();
         Pump(250);
+        var defaultMainVariable = (TextBox)window.FindName("MainProgramVariableBox");
+        var defaultConfigVariable = (TextBox)window.FindName("ConfigVariableBox");
+        if (defaultMainVariable.Text != "I001" || defaultConfigVariable.Text != "I003")
+            throw new InvalidOperationException("default JBI variable names are not I001 / I003");
         AssertWorkflow(window, "待命", $"0 / {WorkflowStepIds.All.Length}");
         SaveSnapshot(window, Path.Combine(snapshotDir, "idle.png"));
 
@@ -77,7 +82,30 @@ internal static class Program
         window.RaiseEvent(dropArgs);
         WaitForBusyCycle(window, 180000);
         var panels = (FrameworkElement)window.FindName("ResultPanel");
-        if (panels.Visibility != Visibility.Visible) throw new InvalidOperationException("WPF Drop did not produce the result panel");
+        if (panels.Visibility != Visibility.Visible)
+        {
+            // v1.6.0: Config is never preset. The first import lands on the manual scope editor.
+            var idle = (FrameworkElement)window.FindName("IdlePanel");
+            if (idle.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("first import did not open the manual Config setup view");
+            var setupPanel = (StackPanel)window.FindName("ScopeModelsPanel");
+            int configSwitches = FindVisualChildren<CheckBox>(setupPanel)
+                .Count(c => c.Tag?.ToString()?.Contains('\u001F') ?? false);
+            if (configSwitches != 0)
+                throw new InvalidOperationException("Config switches were preset on first import");
+            var notice = (TextBlock)window.FindName("ScopeNoticeText");
+            if (!notice.Text.Contains("尚未", StringComparison.Ordinal))
+                throw new InvalidOperationException("manual Config setup guidance was not shown");
+            Console.WriteLine("first import: Config list is empty, manual setup view shown");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "scope_setup_empty.png"));
+            AddAllObservedConfigsViaUi(window, input);
+            SaveSnapshot(window, Path.Combine(snapshotDir, "scope_configs_manual.png"));
+            var runScope = (Button)window.FindName("ScopeRunButton");
+            runScope.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            WaitForBusyCycle(window, 180000);
+            if (panels.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("re-run after manually adding Configs did not produce the result panel");
+        }
         AssertWorkflow(window, "已完成", $"{WorkflowStepIds.All.Length} / {WorkflowStepIds.All.Length}");
         SaveSnapshot(window, Path.Combine(snapshotDir, "result.png"));
 
@@ -178,11 +206,35 @@ internal static class Program
         };
         window.Show();
         Pump(500);
+        AssertWorkflow(window, "待命", $"0 / {WorkflowStepIds.All.Length}");
 
         var result = (FrameworkElement)window.FindName("ResultPanel");
         if (result.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("saved ledger was not shown automatically after reopening");
-        AssertWorkflow(window, "待命", $"0 / {WorkflowStepIds.All.Length}");
+        {
+            // After the v5 migration old auto-preset Config lists are intentionally empty.
+            // Seed them through the real manual editor, then re-run if there is no ledger yet.
+            var idle = (FrameworkElement)window.FindName("IdlePanel");
+            if (idle.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("reopened state neither shows its ledger nor the Config setup view");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_empty.png"));
+            FieldInfo selectedField = typeof(MainWindow).GetField("_selectedProject", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException("MainWindow._selectedProject");
+            var selected = selectedField.GetValue(window) as WeldPointChecker.Core.Ledger.ProjectLedger
+                ?? throw new InvalidOperationException("no project selected for manual Config setup");
+            if (string.IsNullOrWhiteSpace(selected.SourcePath) || !Directory.Exists(selected.SourcePath))
+                throw new InvalidOperationException("pending project source is unavailable: " + selected.SourcePath);
+            Console.WriteLine($"reopened ledger needs manual Configs: project={selected.LineName} source={selected.SourcePath}");
+            AddAllObservedConfigsViaUi(window, selected.SourcePath!);
+            if (result.Visibility != Visibility.Visible)
+            {
+                var runScope = (Button)window.FindName("ScopeRunButton");
+                runScope.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                WaitForBusyCycle(window, 180000);
+            }
+            if (result.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("saved/pending ledger was not shown after adding Configs");
+            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_configs_after_migration.png"));
+        }
         var scopeAtOpen = (StackPanel)window.FindName("ScopeModelsPanel");
         var initialModelSwitches = FindVisualChildren<CheckBox>(scopeAtOpen)
             .Where(c => !(c.Tag?.ToString()?.Contains('\u001F') ?? false)).ToList();
@@ -196,6 +248,29 @@ internal static class Program
         Console.WriteLine($"reopened ledger: projects={projectTabs.Children.Count} stations={stationTabs.Children.Count} rows={grid.Items.Count} columns={grid.Columns.Count}");
         if (grid.Columns.Count < 4 || grid.Items.Count == 0)
             throw new InvalidOperationException("persisted ledger is empty in the reopened window");
+
+        // The two JBI variable names are visible and editable, and persist per project.
+        var mainVariableBox = (TextBox)window.FindName("MainProgramVariableBox");
+        var configVariableBox = (TextBox)window.FindName("ConfigVariableBox");
+        if (mainVariableBox.Text != "I001" || configVariableBox.Text != "I003" ||
+            !mainVariableBox.IsEnabled || !configVariableBox.IsEnabled)
+            throw new InvalidOperationException("JBI variable-name editors do not show the default I001 / I003");
+        CommitScopeVariableViaUi(window, mainVariableBox, "D100");
+        CommitScopeVariableViaUi(window, configVariableBox, "D200");
+        var customVariableState = new WeldPointChecker.Core.Ledger.LedgerStore(statePath).Load();
+        var customScope = customVariableState.Projects.First(p => p.Models.Any(m => m.MainCase == "4")).Scope;
+        if (customScope.MainProgramVariable != "D100" || customScope.ConfigVariable != "D200")
+            throw new InvalidOperationException("custom JBI variable names were not persisted");
+        if (mainVariableBox.Text != "D100" || configVariableBox.Text != "D200")
+            throw new InvalidOperationException("custom JBI variable names are not reflected in the UI");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "scope_variable_names_custom.png"));
+        CommitScopeVariableViaUi(window, mainVariableBox, "I001");
+        CommitScopeVariableViaUi(window, configVariableBox, "I003");
+        var restoredVariableState = new WeldPointChecker.Core.Ledger.LedgerStore(statePath).Load();
+        var restoredScope = restoredVariableState.Projects.First(p => p.Models.Any(m => m.MainCase == "4")).Scope;
+        if (restoredScope.MainProgramVariable != "I001" || restoredScope.ConfigVariable != "I003")
+            throw new InvalidOperationException("default JBI variable names were not restored");
+        Console.WriteLine("variable-name editors: default I001/I003, custom D100/D200 persisted, defaults restored");
 
         // Click another saved project if available, then switch worksheet, entirely by mouse-style button click.
         if (projectTabs.Children.Count > 1 && projectTabs.Children[1] is Button projectButton)
@@ -214,52 +289,102 @@ internal static class Program
             Console.WriteLine($"station-switch rows={grid.Items.Count} columns={grid.Columns.Count}");
         }
 
-        // Engineer manually disables models 1, 2, 3 on the real UB project (default is all on).
-        Button? ub60 = stationTabs.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Content == "UB60");
-        if (ub60 is not null)
+        // Select the first station so the tests below operate on a station with real rows.
+        stationTabs = (Panel)window.FindName("StationTabsPanel");
+        if (stationTabs.Children.Count > 0 && stationTabs.Children[0] is Button firstStation)
         {
-            ub60.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            firstStation.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump(300);
-            int before = grid.Items.Count;
-            foreach (string modelKey in new[] { "1", "2", "3" })
-            {
-                var panel = (StackPanel)window.FindName("ScopeModelsPanel");
-                CheckBox? modelSwitch = FindVisualChildren<CheckBox>(panel).FirstOrDefault(c =>
-                    !(c.Tag?.ToString()?.Contains('\u001F') ?? false) && c.Tag?.ToString() == modelKey);
-                if (modelSwitch is null) throw new InvalidOperationException("missing scope model switch " + modelKey);
-                modelSwitch.IsChecked = false;
-                modelSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Pump(260);
-            }
-            Console.WriteLine($"model switches 1/2/3 off: rows {before} -> {grid.Items.Count}");
-            if (grid.Items.Count >= before) throw new InvalidOperationException("disabling models 1/2/3 did not filter ledger rows");
-            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_models_off.png"));
         }
 
-        // Continue on UB10 and manually disable one Config of model 4; only that Config row disappears.
-        Button? ub10 = stationTabs.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Content == "UB10");
-        if (ub10 is not null)
-        {
-            ub10.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Pump(300);
-            int before = grid.Items.Count;
-            var panel = (StackPanel)window.FindName("ScopeModelsPanel");
-            CheckBox? configSwitch = FindVisualChildren<CheckBox>(panel).FirstOrDefault(c =>
-                c.Tag?.ToString() == "4\u001F64");
-            if (configSwitch is null) throw new InvalidOperationException("missing Config 64 switch for model 4");
-            configSwitch.IsChecked = false;
-            configSwitch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Pump(300);
-            Console.WriteLine($"Config 64 off (model 4): rows {before} -> {grid.Items.Count}");
-            if (grid.Items.Count >= before) throw new InvalidOperationException("disabling Config 64 did not filter ledger rows");
-            SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_config_off.png"));
-        }
+        // Engineer switches main program 4 off, checks the ledger filters, then switches it on.
+        int beforeModel = grid.Items.Count;
+        var togglePanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        CheckBox? model4Switch = FindVisualChildren<CheckBox>(togglePanel).FirstOrDefault(c =>
+            c.Tag?.ToString() == "4");
+        if (model4Switch is null) throw new InvalidOperationException("missing scope model switch 4");
+        model4Switch.IsChecked = false;
+        model4Switch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(280);
+        Console.WriteLine($"model switch 4 off: rows {beforeModel} -> {grid.Items.Count}");
+        if (grid.Items.Count >= beforeModel)
+            throw new InvalidOperationException("disabling model 4 did not filter ledger rows");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_models_off.png"));
+        togglePanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        model4Switch = FindVisualChildren<CheckBox>(togglePanel).FirstOrDefault(c => c.Tag?.ToString() == "4");
+        if (model4Switch is null) throw new InvalidOperationException("model 4 switch disappeared while off");
+        model4Switch.IsChecked = true;
+        model4Switch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(280);
+        if (grid.Items.Count != beforeModel)
+            throw new InvalidOperationException("re-enabling model 4 did not restore its rows");
+
+        // Engineer switches Config 1 off; only that Config's rows disappear. "全部重新启用"
+        // re-enables switches but does not recreate any deleted Config.
+        var toggleConfigPanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        CheckBox? config1Switch = FindVisualChildren<CheckBox>(toggleConfigPanel).FirstOrDefault(c =>
+            c.Tag?.ToString() == "4\u001F1");
+        if (config1Switch is null) throw new InvalidOperationException("missing Config 1 switch for model 4");
+        config1Switch.IsChecked = false;
+        config1Switch.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(280);
+        Console.WriteLine($"Config 1 off (model 4): rows {beforeModel} -> {grid.Items.Count}");
+        if (grid.Items.Count >= beforeModel)
+            throw new InvalidOperationException("disabling Config 1 did not filter ledger rows");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_config_off.png"));
 
         var resetScope = (Button)window.FindName("ScopeResetButton");
         resetScope.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(300);
         Console.WriteLine($"scope reset all on: rows={grid.Items.Count}");
+        if (grid.Items.Count != beforeModel)
+            throw new InvalidOperationException("scope reset all did not restore rows");
         SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_reset.png"));
+
+        // Engineer deletes Config 1 from the manual list, then adds it back by typing the
+        // number. Deletion filters current/history display but does not destroy saved runs.
+        int beforeDelete = grid.Items.Count;
+        var deletePanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        Button? deleteConfig = FindVisualChildren<Button>(deletePanel).FirstOrDefault(b =>
+            b.Tag?.ToString() == "4\u001F1" && b.Content?.ToString() == "×");
+        if (deleteConfig is null) throw new InvalidOperationException("missing delete button for Config 1 of model 4");
+        deleteConfig.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(300);
+        if (grid.Items.Count >= beforeDelete)
+            throw new InvalidOperationException("deleting Config 1 did not filter ledger rows");
+        var afterDeletePanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        if (FindVisualChildren<CheckBox>(afterDeletePanel).Any(c => c.Tag?.ToString() == "4\u001F1"))
+            throw new InvalidOperationException("deleted Config 1 switch is still shown");
+        var savedAfterDelete = new WeldPointChecker.Core.Ledger.LedgerStore(statePath).Load();
+        if (savedAfterDelete.Projects.Any(p => p.Models.Any(m =>
+                m.MainCase == "4" && m.Configs.Any(c => c.RawKey == "1"))))
+            throw new InvalidOperationException("deleted Config 1 was not removed from persisted scope");
+        Console.WriteLine($"Config 1 deleted (model 4): rows {beforeDelete} -> {grid.Items.Count}");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_config_deleted.png"));
+
+        var beforeAddPanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        TextBox? addBox = FindVisualChildren<TextBox>(beforeAddPanel).FirstOrDefault(t =>
+            t.Tag?.ToString() == "4\u001Fadd");
+        Button? addButton = FindVisualChildren<Button>(beforeAddPanel).FirstOrDefault(b =>
+            b.Tag?.ToString() == "4\u001Fadd");
+        if (addBox is null || addButton is null)
+            throw new InvalidOperationException("missing manual add controls for model 4");
+        addBox.Text = "1";
+        addButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(300);
+        if (grid.Items.Count != beforeDelete)
+            throw new InvalidOperationException("re-adding Config 1 did not restore saved history rows");
+        var afterAddPanel = (StackPanel)window.FindName("ScopeModelsPanel");
+        CheckBox? readded = FindVisualChildren<CheckBox>(afterAddPanel).FirstOrDefault(c =>
+            c.Tag?.ToString() == "4\u001F1");
+        if (readded is null || readded.IsChecked != true)
+            throw new InvalidOperationException("re-added Config 1 is missing or not enabled by default");
+        var savedAfterAdd = new WeldPointChecker.Core.Ledger.LedgerStore(statePath).Load();
+        if (!savedAfterAdd.Projects.Any(p => p.Models.Any(m =>
+                m.MainCase == "4" && m.Configs.Any(c => c.RawKey == "1"))))
+            throw new InvalidOperationException("re-added Config 1 was not persisted");
+        Console.WriteLine($"Config 1 added back by hand (model 4): rows restored to {grid.Items.Count}");
+        SaveSnapshot(window, Path.Combine(snapshotDir, "ledger_scope_config_added.png"));
 
         // Engineer fills the model code for program number 4. No wrapper-derived T1E is
         // accepted automatically: blank stays "主程序 4" until this box is filled.
@@ -370,6 +495,40 @@ internal static class Program
         }
     }
 
+    private static void AddAllObservedConfigsViaUi(Window window, string projectSource)
+    {
+        ProjectAnalysis analysis = new ProjectAnalyzer().Analyze(projectSource);
+        foreach (IGrouping<string, RawCheckRow> group in analysis.AllRows.GroupBy(r => r.ModelKey, StringComparer.Ordinal))
+        {
+            foreach (string raw in group.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal)
+                         .OrderBy(k => int.TryParse(k, out int n) ? n : int.MaxValue))
+            {
+                var panel = (StackPanel)window.FindName("ScopeModelsPanel");
+                string chipTag = group.Key + "\u001F" + raw;
+                if (FindVisualChildren<CheckBox>(panel).Any(c => c.Tag?.ToString() == chipTag)) continue;
+                string inputTag = group.Key + "\u001Fadd";
+                TextBox? box = FindVisualChildren<TextBox>(panel).FirstOrDefault(t => t.Tag?.ToString() == inputTag);
+                Button? add = FindVisualChildren<Button>(panel).FirstOrDefault(b => b.Tag?.ToString() == inputTag);
+                if (box is null || add is null)
+                    throw new InvalidOperationException("missing manual add controls for main program " + group.Key);
+                box.Text = raw;
+                add.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump(45);
+            }
+        }
+        Console.WriteLine($"manually added observed Configs via UI for {analysis.Robots.Count} robots");
+    }
+
+    private static void CommitScopeVariableViaUi(Window window, TextBox box, string value)
+    {
+        box.Text = value;
+        MethodInfo commit = typeof(MainWindow).GetMethod("CommitScopeVariable",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingMethodException("MainWindow.CommitScopeVariable");
+        commit.Invoke(window, [box]);
+        Pump(180);
+    }
+
     private static DragEventArgs CreateDragEventArgs(IDataObject data, Window window)
     {
         ConstructorInfo constructor = typeof(DragEventArgs)
@@ -391,6 +550,22 @@ internal static class Program
             bool busy = (bool)busyField.GetValue(window)!;
             if (busy) sawBusy = true;
             if (sawBusy && !busy) { Pump(160); return; }
+            // A fast check can finish before the first poll observes _isBusy=true.
+            // Trust the visible terminal panels in that case instead of waiting for
+            // a busy transition that has already come and gone.
+            if (!busy)
+            {
+                var result = window.FindName("ResultPanel") as FrameworkElement;
+                var error = window.FindName("ErrorPanel") as FrameworkElement;
+                var notice = window.FindName("ScopeNoticeBorder") as FrameworkElement;
+                if (result?.Visibility == Visibility.Visible ||
+                    error?.Visibility == Visibility.Visible ||
+                    notice?.Visibility == Visibility.Visible)
+                {
+                    Pump(160);
+                    return;
+                }
+            }
             Pump(30);
         }
         throw new TimeoutException("window did not finish the drop-triggered check in time");

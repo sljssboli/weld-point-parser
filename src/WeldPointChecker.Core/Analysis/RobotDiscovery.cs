@@ -133,8 +133,18 @@ public static class RobotDiscovery
     }
 }
 
-public sealed class WeldInputException : Exception
+public class WeldInputException : Exception
 {
     public WeldInputException(string message) : base(message) { }
     public WeldInputException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+/// <summary>
+/// The project was analysed and its main programs were saved, but the engineer has not yet
+/// added/enabled a Config that matches any welding row. The UI uses this to open the
+/// manual Config editor instead of a dead-end error.
+/// </summary>
+public sealed class ScopeConfigurationException : WeldInputException
+{
+    public ScopeConfigurationException(string message) : base(message) { }
 }

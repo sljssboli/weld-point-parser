@@ -9,35 +9,11 @@ public sealed record ParsedJbi(string FileName, int SpotCount, IReadOnlyList<Jbi
 
 /// <summary>
 /// Yaskawa INFORM (JBI) reader. The rules intentionally follow the upstream project:
-/// active CALL targets are followed, lines beginning with an apostrophe or COMM are ignored,
-/// and each active SVSPOTMOV instruction contributes one weld point.
+/// active CALL targets are followed, lines beginning with a configured comment/disable
+/// prefix are ignored, and each active configured count instruction contributes one point.
 /// </summary>
 public static class JbiParser
 {
-    private static readonly Regex CallRegex = new(
-        @"\bCALL\s+(?:JOB:)?(?:""([^""]+)""|'([^']+)'|([^\s]+))",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex SwitchRegex = new(
-        @"^\s*SWITCH\s+(\S+)(?:\s+CASE\s+(\S+))?",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex CaseRegex = new(
-        @"^\s*CASE\s+(\S+)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex BranchEndRegex = new(
-        @"^\s*(?:DEFAULT|ENDSWITCH)\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex SpotRegex = new(
-        @"^\s*SVSPOTMOV\b",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-    private static readonly Regex DisabledRegex = new(
-        @"^\s*COMM(?:\s|$)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     static JbiParser()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -64,8 +40,19 @@ public static class JbiParser
         }
     }
 
-    public static ParsedJbi Parse(string filePath)
+    public static ParsedJbi Parse(string filePath, StaticAnalysisRules? rules = null)
     {
+        StaticAnalysisRules activeRules = (rules ?? StaticAnalysisRules.Default).CloneNormalized();
+        var callRegex = new Regex(
+            $@"(?<![A-Za-z0-9_]){Regex.Escape(activeRules.CallKeyword)}(?![A-Za-z0-9_])\s+(?:JOB:)?(?:""([^""]+)""|'([^']+)'|([^\s]+))",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        Regex switchRegex = StaticAnalysisRules.KeywordRegex(
+            activeRules.SwitchKeyword,
+            $@"\s+(\S+)(?:\s+{Regex.Escape(activeRules.CaseKeyword)}\s+(\S+))?");
+        Regex caseRegex = StaticAnalysisRules.KeywordRegex(activeRules.CaseKeyword, @"\s+(\S+)");
+        Regex defaultRegex = StaticAnalysisRules.KeywordRegex(activeRules.DefaultKeyword, "");
+        Regex endSwitchRegex = StaticAnalysisRules.KeywordRegex(activeRules.EndSwitchKeyword, "");
+
         string text = ReadText(filePath);
         string fileName = Path.GetFileName(filePath);
         int spotCount = 0;
@@ -80,12 +67,13 @@ public static class JbiParser
             lineNumber++;
             string line = raw.Trim().TrimStart('\uFEFF');
             if (line.Length == 0) continue;
-            if (line[0] == '\'') continue;
-            if (DisabledRegex.IsMatch(line)) continue;
+            if (activeRules.IsCommentLine(line)) continue;
 
-            if (SpotRegex.IsMatch(line)) spotCount++;
+            if (activeRules.CountInstructions.Any(instruction =>
+                    StaticAnalysisRules.StartsWithInstruction(line, instruction)))
+                spotCount++;
 
-            Match sw = SwitchRegex.Match(line);
+            Match sw = switchRegex.Match(line);
             if (sw.Success)
             {
                 string? inlineCase = sw.Groups[2].Success ? sw.Groups[2].Value : null;
@@ -93,27 +81,25 @@ public static class JbiParser
                 continue;
             }
 
-            Match ca = CaseRegex.Match(line);
+            Match ca = caseRegex.Match(line);
             if (ca.Success)
             {
                 if (frames.Count > 0) frames[^1].CaseValue = ca.Groups[1].Value;
                 continue;
             }
 
-            Match end = BranchEndRegex.Match(line);
-            if (end.Success)
+            if (defaultRegex.IsMatch(line))
             {
-                if (frames.Count > 0)
-                {
-                    if (line.StartsWith("DEFAULT", StringComparison.OrdinalIgnoreCase))
-                        frames[^1].CaseValue = null;
-                    else
-                        frames.RemoveAt(frames.Count - 1);
-                }
+                if (frames.Count > 0) frames[^1].CaseValue = null;
+                continue;
+            }
+            if (endSwitchRegex.IsMatch(line))
+            {
+                if (frames.Count > 0) frames.RemoveAt(frames.Count - 1);
                 continue;
             }
 
-            Match call = CallRegex.Match(line);
+            Match call = callRegex.Match(line);
             if (!call.Success) continue;
 
             string? jobName = null;

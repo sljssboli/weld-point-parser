@@ -25,10 +25,22 @@ public sealed class CheckService
     {
         get
         {
+            return Path.Combine(DocumentsDirectory, AppInfo.ProductName, "核对结果");
+        }
+    }
+
+    /// <summary>Default output folder used before the v1.8.2 rename; migrated on state load.</summary>
+    public static string LegacyDefaultOutputDirectory =>
+        Path.Combine(DocumentsDirectory, "焊点清点台", "核对结果");
+
+    private static string DocumentsDirectory
+    {
+        get
+        {
             string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            if (string.IsNullOrWhiteSpace(documents))
-                documents = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(documents, "焊点清点台", "核对结果");
+            return string.IsNullOrWhiteSpace(documents)
+                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                : documents;
         }
     }
 
@@ -72,25 +84,51 @@ public sealed class CheckService
                 ? AppInfo.DefaultLineName
                 : resolved.SuggestedLineName;
         var analyzer = new ProjectAnalyzer();
-        ProjectAnalysis analysis = analyzer.Analyze(resolved.RootPath, progress, cancellationToken, workflow);
+        ProjectAnalysis analysis = analyzer.Analyze(
+            resolved.RootPath, progress, cancellationToken, workflow,
+            roots =>
+            {
+                ProjectLedger? existing = ProfileMapper.FindExisting(state, roots);
+                ProjectScopeSettings settings = existing?.Scope ?? new ProjectScopeSettings();
+                settings.Normalize();
+                return new ScopeVariableNames(settings.MainProgramVariable, settings.ConfigVariable);
+            },
+            roots =>
+            {
+                ProjectLedger? existing = ProfileMapper.FindExisting(state, roots);
+                ProjectScopeSettings settings = existing?.Scope ?? new ProjectScopeSettings();
+                settings.Normalize();
+                return settings.AnalysisRules.CloneNormalized();
+            });
         if (!analysis.AllRows.Any())
         {
             throw new WeldInputException(
-                $"已在工程中找到 {analysis.DiscoveredRobotCount} 台机器人，但没有形成任何焊点核对行：沿 MAIN.JBI 的可执行调用链未到达有效的 SVSPOTMOV 焊接程序。\n\n" +
-                "请确认拖入的是完整的安川机器人工程，且 MAIN.JBI 中的焊点程序调用未被 COMM 注释。");
+                $"已在工程中找到 {analysis.DiscoveredRobotCount} 台机器人，但没有形成任何焊点核对行：沿 MAIN.JBI 的可执行调用链未到达含有效计数指令的焊接程序。\n\n" +
+                "请确认拖入的是完整的安川机器人工程，并检查右侧“静态分析规则”中的计数指令、分支/调用关键字与注释前缀是否适用于当前工程。");
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         ProjectLedger project = ProfileMapper.FindOrCreate(state, analysis, lineName, now);
+        project.SourcePath = Path.GetFullPath(inputPath);
         ProjectScopeSettings scope = project.Scope ??= new ProjectScopeSettings();
         scope.Normalize();
-        ProjectAnalysis scopedAnalysis = ScopeFilter.Apply(analysis, scope);
+        ScopePresets.AutoFillFromAnalysis(project, analysis);
+        scope.Normalize();
+        ProjectAnalysis scopedAnalysis = ScopeFilter.Apply(analysis, project, scope);
         workflow?.Report(new WorkflowSignal(WorkflowStepIds.Scope, DescribeScope(project, scope)));
         if (!scopedAnalysis.AllRows.Any())
         {
-            throw new WeldInputException(
-                "当前“核对范围”开关把所有有效行都排除了。\n\n" +
-                "请在窗口右侧至少启用一个主车型，并启用其下至少一个 Config 后再导入工程。");
+            // Keep the discovered main programs so the UI can show the manual Config editor
+            // even though no workbook exists yet.
+            state.OutputDirectory = outputDirectory;
+            store.Save(state);
+            int configCount = project.Models.Sum(m => m.Configs.Count);
+            string message = configCount == 0
+                ? "当前工程没有可用的 Config 编号。\n\n" +
+                  "请在右侧添加 Config（byte，0–255），或点「恢复默认范围」使用默认位地址，或点「按工程自动填充」后重新核对。"
+                : "当前已填写/启用的 Config 与本次工程没有匹配的有效行。\n\n" +
+                  "请在右侧检查 Config 编号、启用开关和主程序号；也可点「按工程自动填充」清除手动范围标记，再点「按当前范围核对」从实际工程反向填充。";
+            throw new ScopeConfigurationException(message);
         }
         var allRuns = ScopeFilter.FilterRuns(project.Runs, project, scope);
         string label = MakeUniqueLabel(project.Runs, now);
@@ -260,6 +298,12 @@ public sealed class CheckService
                 throw new InvalidOperationException($"核对表工作表 {sheet.Name} 未找到本次核对时间戳。");
             if (!sheet.IsProtected)
                 throw new InvalidOperationException($"核对表工作表 {sheet.Name} 未启用样表格式保护。");
+            if (sheet.EditableRanges.Count > 0)
+                throw new InvalidOperationException($"核对表工作表 {sheet.Name} 不应使用可编辑区域绕过单元格锁定。");
+            if (sheet.DefaultCellLocked)
+                throw new InvalidOperationException($"核对表工作表 {sheet.Name} 的空白单元格不应锁定。");
+            if (!sheet.CellLockStates.Values.Any(locked => locked))
+                throw new InvalidOperationException($"核对表工作表 {sheet.Name} 没有锁定的数据区单元格。");
         }
     }
 
@@ -276,6 +320,10 @@ public sealed class CheckService
         DateTimeOffset now,
         string outputDirectory)
     {
+        project.Scope ??= new ProjectScopeSettings();
+        project.Scope.Normalize();
+        StaticAnalysisRules rules = project.Scope.AnalysisRules.CloneNormalized();
+        string configVariable = project.Scope.ConfigVariable;
         var mappedRows = analysis.AllRows
             .OrderBy(r => r.Station, NaturalStringComparer.Instance)
             .ThenBy(r => r.Robot, NaturalStringComparer.Instance)
@@ -310,6 +358,26 @@ public sealed class CheckService
             工具 = $"{AppInfo.ProductName} {AppInfo.ProductNameEnglish}",
             版本 = AppInfo.Version,
             产线名称 = lineName,
+            范围变量 = new
+            {
+                主程序号 = project.Scope.MainProgramVariable,
+                Config = configVariable
+            },
+            范围来源 = new
+            {
+                主程序号 = project.Scope.MainProgramsManual ? "手动" : "按工程自动",
+                Config = project.Scope.ConfigsManual ? "手动" : "按工程自动"
+            },
+            静态分析规则 = new
+            {
+                调用关键字 = rules.CallKeyword,
+                分支关键字 = rules.SwitchKeyword,
+                分支值关键字 = rules.CaseKeyword,
+                默认分支关键字 = rules.DefaultKeyword,
+                分支结束关键字 = rules.EndSwitchKeyword,
+                计数指令 = rules.CountInstructions,
+                注释或禁用前缀 = rules.CommentPrefixes
+            },
             核对时间 = now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
             本次时间列 = label,
             第几次核对 = newRun is null ? project.Runs.Count : project.Runs.Count + 1,
@@ -341,8 +409,8 @@ public sealed class CheckService
                     {
                         编号 = c.Lane,
                         原始分支 = c.RawKey == "1"
-                            ? "I003=1 或未配置 I003 时的首个配置"
-                            : $"I003={c.RawKey}"
+                            ? $"{configVariable}=1 或未配置 {configVariable} 时的首个配置"
+                            : $"{configVariable}={c.RawKey}"
                     })
                 }),
             核对行 = mappedRows,

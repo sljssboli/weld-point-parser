@@ -7,9 +7,15 @@ public sealed record XlsxSheet(
     string Name,
     IReadOnlyDictionary<string, string> Cells,
     IReadOnlyList<string> MergedRanges,
-    bool IsProtected)
+    bool IsProtected,
+    IReadOnlyList<string> EditableRanges,
+    IReadOnlyDictionary<string, bool> CellLockStates,
+    bool DefaultCellLocked)
 {
     public string? Get(string reference) => Cells.TryGetValue(reference, out string? value) ? value : null;
+
+    public bool IsCellLocked(string reference) =>
+        CellLockStates.TryGetValue(reference, out bool locked) ? locked : DefaultCellLocked;
 }
 
 public sealed record XlsxSnapshot(IReadOnlyList<XlsxSheet> Sheets)
@@ -31,6 +37,7 @@ public static class XlsxReader
 
         XDocument workbook = LoadXml(zip, "xl/workbook.xml");
         XDocument rels = LoadXml(zip, "xl/_rels/workbook.xml.rels");
+        (bool[] styleLocks, bool defaultLocked) = ReadCellStyleLocks(zip);
         var targets = rels.Root!
             .Elements(PkgRel + "Relationship")
             .ToDictionary(
@@ -59,11 +66,16 @@ public static class XlsxReader
             string partPath = ResolvePartPath("xl", target);
             XDocument doc = LoadXml(zip, partPath);
             var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var cellLockStates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
             foreach (XElement c in doc.Descendants(Main + "c"))
             {
                 string? reference = (string?)c.Attribute("r");
                 if (string.IsNullOrEmpty(reference)) continue;
+                int styleIndex = int.TryParse((string?)c.Attribute("s"), out int parsedStyle) ? parsedStyle : 0;
+                cellLockStates[reference] = styleIndex >= 0 && styleIndex < styleLocks.Length
+                    ? styleLocks[styleIndex]
+                    : true;
                 string? type = (string?)c.Attribute("t");
                 string? value = null;
                 if (type == "inlineStr")
@@ -90,10 +102,45 @@ public static class XlsxReader
                 .Cast<string>()
                 .ToList();
             bool isProtected = doc.Root?.Element(Main + "sheetProtection") is not null;
-            sheets.Add(new XlsxSheet(name, cells, merges, isProtected));
+            var editableRanges = doc.Descendants(Main + "protectedRange")
+                .Select(range => (string?)range.Attribute("sqref"))
+                .Where(range => !string.IsNullOrEmpty(range))
+                .Cast<string>()
+                .ToList();
+            sheets.Add(new XlsxSheet(name, cells, merges, isProtected, editableRanges,
+                cellLockStates, defaultLocked));
         }
 
         return new XlsxSnapshot(sheets);
+    }
+
+    private static (bool[] CellXfs, bool DefaultLocked) ReadCellStyleLocks(ZipArchive zip)
+    {
+        ZipArchiveEntry? stylesEntry = zip.GetEntry("xl/styles.xml");
+        if (stylesEntry is null) return ([], true);
+        using Stream stream = stylesEntry.Open();
+        XDocument styles = XDocument.Load(stream);
+        bool[] baseLocks = styles.Root?
+            .Element(Main + "cellStyleXfs")?
+            .Elements(Main + "xf")
+            .Select(xf => IsXfLocked(xf, null))
+            .ToArray() ?? [];
+        bool[] cellLocks = styles.Root?
+            .Element(Main + "cellXfs")?
+            .Elements(Main + "xf")
+            .Select(xf => IsXfLocked(xf, baseLocks))
+            .ToArray() ?? [];
+        return (cellLocks, cellLocks.Length == 0 || cellLocks[0]);
+    }
+
+    private static bool IsXfLocked(XElement xf, bool[]? baseLocks)
+    {
+        XElement? protection = xf.Element(Main + "protection");
+        string? lockedAttribute = (string?)protection?.Attribute("locked");
+        if (lockedAttribute is not null)
+            return lockedAttribute is not ("0" or "false" or "FALSE");
+        int xfId = int.TryParse((string?)xf.Attribute("xfId"), out int parsed) ? parsed : 0;
+        return baseLocks is not null && xfId >= 0 && xfId < baseLocks.Length ? baseLocks[xfId] : true;
     }
 
     private static XDocument LoadXml(ZipArchive zip, string partPath)

@@ -53,6 +53,45 @@ public sealed record ScopeModelCandidate(
     string ModelName,
     string ModelDisplayName);
 
+/// <summary>
+/// JBI variable names used to interpret SWITCH/CASE decisions. I001/I003 are the historical
+/// Yaskawa defaults; engineers can override either name per project without recompiling.
+/// </summary>
+public sealed record ScopeVariableNames(string MainProgramVariable, string ConfigVariable)
+{
+    public const string DefaultMainProgramVariable = "I001";
+    public const string DefaultConfigVariable = "I003";
+
+    public static ScopeVariableNames Default => new(DefaultMainProgramVariable, DefaultConfigVariable);
+
+    public ScopeVariableNames Normalize()
+    {
+        string main = NormalizeVariableName(MainProgramVariable, DefaultMainProgramVariable);
+        string config = NormalizeVariableName(ConfigVariable, DefaultConfigVariable);
+        if (string.Equals(main, config, StringComparison.OrdinalIgnoreCase))
+            config = DefaultConfigVariable;
+        if (string.Equals(main, config, StringComparison.OrdinalIgnoreCase))
+            main = DefaultMainProgramVariable;
+        return new ScopeVariableNames(main, config);
+    }
+
+    public static string NormalizeVariableName(string? value, string fallback)
+    {
+        string trimmed = value?.Trim() ?? "";
+        return trimmed.Length == 0 || trimmed.Any(char.IsWhiteSpace) || trimmed.Length > 32
+            ? fallback
+            : trimmed.ToUpperInvariant();
+    }
+
+    public static bool IsValidVariableName(string? value)
+    {
+        string trimmed = value?.Trim() ?? "";
+        return trimmed.Length > 0 &&
+               trimmed.Length <= 32 &&
+               !trimmed.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
+    }
+}
+
 public sealed record ProjectAnalysis(
     string SourcePath,
     DateTimeOffset AnalyzedAt,

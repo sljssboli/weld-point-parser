@@ -5,28 +5,29 @@ using WeldPointChecker.Core.Ledger;
 namespace WeldPointChecker.Core.Pipeline;
 
 /// <summary>
-/// Applies the per-project engineer switches. All switches start enabled; rows are removed
-/// only after the engineer explicitly turns a main model or Config off. Original ledger runs
-/// are never mutated: a filtered in-memory view is used for composition and display, so
-/// re-enabling a switch can expose the prior history again.
+/// Applies the per-project engineer switches. A Config participates only when the engineer
+/// has manually added it to its main program and left it enabled. Original ledger runs are
+/// never mutated: a filtered in-memory view is used for composition and display, so deleting
+/// or re-adding a Config never destroys saved history.
 /// </summary>
 public static class ScopeFilter
 {
-    public static ProjectAnalysis Apply(ProjectAnalysis analysis, ProjectScopeSettings scope)
+    public static ProjectAnalysis Apply(ProjectAnalysis analysis, ProjectLedger project, ProjectScopeSettings scope)
     {
         scope.Normalize();
+        var models = project.Models.ToDictionary(m => m.Key, StringComparer.Ordinal);
         var robots = new List<RobotAnalysis>();
         foreach (RobotAnalysis robot in analysis.Robots)
         {
             List<RawCheckRow> rows = robot.Rows
-                .Where(r => scope.IsConfigEnabled(r.ModelKey, r.RawConfigKey))
+                .Where(r => IsRowIncluded(models, scope, r.ModelKey, r.RawConfigKey))
                 .ToList();
             if (rows.Count > 0) robots.Add(robot with { Rows = rows });
         }
         return analysis with { Robots = robots };
     }
 
-    /// <summary>Returns run clones whose Count dictionaries contain only enabled scopes.</summary>
+    /// <summary>Returns run clones whose Count dictionaries contain only manually added, enabled scopes.</summary>
     public static List<RunLedger> FilterRuns(
         IEnumerable<RunLedger> runs, ProjectLedger project, ProjectScopeSettings scope)
     {
@@ -45,8 +46,11 @@ public static class ScopeFilter
                 }
                 string modelKey = parts[2];
                 if (!scope.IsModelEnabled(modelKey)) continue;
-                string rawConfig = RawConfigKeyForLane(project, modelKey, parts[3]);
-                if (!scope.IsConfigEnabled(modelKey, rawConfig)) continue;
+                ModelGroupLedger? model = project.Models.FirstOrDefault(m =>
+                    string.Equals(m.Key, modelKey, StringComparison.Ordinal));
+                ConfigLaneLedger? config = model?.Configs.FirstOrDefault(c =>
+                    string.Equals(c.Lane.ToString(CultureInfo.InvariantCulture), parts[3], StringComparison.Ordinal));
+                if (config is null || !scope.IsConfigEnabled(modelKey, config.RawKey)) continue;
                 counts[key] = count;
             }
             result.Add(new RunLedger
@@ -65,12 +69,12 @@ public static class ScopeFilter
         return result;
     }
 
-    private static string RawConfigKeyForLane(ProjectLedger project, string modelKey, string lane)
+    public static bool IsRowIncluded(
+        IReadOnlyDictionary<string, ModelGroupLedger> models, ProjectScopeSettings scope,
+        string modelKey, string rawConfigKey)
     {
-        ModelGroupLedger? model = project.Models.FirstOrDefault(m =>
-            string.Equals(m.Key, modelKey, StringComparison.Ordinal));
-        ConfigLaneLedger? config = model?.Configs.FirstOrDefault(c =>
-            string.Equals(c.Lane.ToString(CultureInfo.InvariantCulture), lane, StringComparison.Ordinal));
-        return config?.RawKey ?? lane;
+        return models.TryGetValue(modelKey, out ModelGroupLedger? model) &&
+               model.FindConfig(rawConfigKey) is not null &&
+               scope.IsConfigEnabled(modelKey, rawConfigKey);
     }
 }

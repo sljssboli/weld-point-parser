@@ -8,8 +8,8 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="WeldPointChecker">
-      <HintPath>..\..\src\WeldPointChecker.App\bin\Release\net10.0-windows\WeldPointChecker.dll</HintPath>
+    <Reference Include="YaskawaWeldCountChecker">
+      <HintPath>..\..\src\WeldPointChecker.App\bin\Release\net10.0-windows\YaskawaWeldCountChecker.dll</HintPath>
       <Private>true</Private>
     </Reference>
     <Reference Include="WeldPointChecker.Core">

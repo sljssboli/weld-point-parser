@@ -175,7 +175,7 @@ public static class XlsxWriter
                 new XElement(cp + "lastModifiedBy", AppInfo.ProductNameEnglish),
                 new XElement(dc + "title", document.Title),
                 new XElement(dc + "subject", "焊点数量核对统计表"),
-                new XElement(dc + "description", "由焊点清点台从 Yaskawa JBI 调用链自动核对生成"),
+                new XElement(dc + "description", $"由{AppInfo.ProductName}从 Yaskawa JBI 调用链自动核对生成"),
                 new XElement(dcterms + "created", new XAttribute(xsi + "type", "dcterms:W3CDTF"), created),
                 new XElement(dcterms + "modified", new XAttribute(xsi + "type", "dcterms:W3CDTF"), created)));
     }
@@ -221,6 +221,9 @@ public static class XlsxWriter
 
     private static void WriteWorksheet(XmlWriter xw, WorkbookDocument document, WorkbookSheetModel sheet)
     {
+        const int lockedDataStyle = 1;
+        const int unlockedFooterStyle = 2;
+        const int unlockedHeaderStyle = 3;
         int runCount = document.Runs.Count;
         int lastCol = 3 + runCount;
         int rowCursor = 4;
@@ -247,6 +250,9 @@ public static class XlsxWriter
         {
             footerRow = 5;
         }
+        string? dataRange = sheet.Robots.Count == 0 || rowCursor <= 4
+            ? null
+            : $"A4:{ColumnName(lastCol)}{rowCursor - 1}";
 
         xw.WriteStartDocument();
         xw.WriteStartElement("worksheet", Main.NamespaceName);
@@ -282,28 +288,28 @@ public static class XlsxWriter
 
         xw.WriteStartElement("sheetData", Main.NamespaceName);
         WriteRowStart(xw, 1);
-        WriteCell(xw, 1, 1, 1, "Robot");
-        WriteCell(xw, 2, 1, 1, "主车型");
-        WriteCell(xw, 3, 1, 1, "Config");
-        WriteCell(xw, 4, 1, 1, "时间");
-        for (int c = 5; c <= lastCol; c++) WriteCell(xw, c, 1, 1, null);
+        WriteCell(xw, 1, 1, unlockedHeaderStyle, "Robot");
+        WriteCell(xw, 2, 1, unlockedHeaderStyle, "主车型");
+        WriteCell(xw, 3, 1, unlockedHeaderStyle, "Config");
+        WriteCell(xw, 4, 1, unlockedHeaderStyle, "时间");
+        for (int c = 5; c <= lastCol; c++) WriteCell(xw, c, 1, unlockedHeaderStyle, null);
         WriteRowEnd(xw);
 
         WriteRowStart(xw, 2);
-        for (int c = 1; c <= 3; c++) WriteCell(xw, c, 2, 1, null);
+        for (int c = 1; c <= 3; c++) WriteCell(xw, c, 2, unlockedHeaderStyle, null);
         for (int j = 0; j < runCount; j++)
         {
             WorkbookRunHeader run = document.Runs[j];
             if (run.IsNumeric && int.TryParse(run.Label, NumberStyles.None, CultureInfo.InvariantCulture, out int dateValue))
-                WriteNumber(xw, 4 + j, 2, 1, dateValue);
+                WriteNumber(xw, 4 + j, 2, unlockedHeaderStyle, dateValue);
             else
-                WriteCell(xw, 4 + j, 2, 1, run.Label);
+                WriteCell(xw, 4 + j, 2, unlockedHeaderStyle, run.Label);
         }
         WriteRowEnd(xw);
 
         WriteRowStart(xw, 3);
-        for (int c = 1; c <= 3; c++) WriteCell(xw, c, 3, 1, null);
-        for (int j = 0; j < runCount; j++) WriteCell(xw, 4 + j, 3, 1, "焊点数量");
+        for (int c = 1; c <= 3; c++) WriteCell(xw, c, 3, unlockedHeaderStyle, null);
+        for (int j = 0; j < runCount; j++) WriteCell(xw, 4 + j, 3, unlockedHeaderStyle, "焊点数量");
         WriteRowEnd(xw);
 
         rowCursor = 4;
@@ -316,14 +322,17 @@ public static class XlsxWriter
                 foreach (WorkbookConfigLine config in model.Configs)
                 {
                     WriteRowStart(xw, rowCursor);
-                    WriteCell(xw, 1, rowCursor, 1, rowCursor == robotStart ? robot.RobotName : null);
-                    WriteCell(xw, 2, rowCursor, 1, rowCursor == modelStart ? model.DisplayName : null);
-                    WriteNumber(xw, 3, rowCursor, 1, config.ConfigCode);
+                    // Write every cell in the data block, including merged continuation and
+                    // historical-empty cells, with the locked style so the protected range
+                    // has no accidental unlocked holes.
+                    WriteCell(xw, 1, rowCursor, lockedDataStyle, rowCursor == robotStart ? robot.RobotName : null);
+                    WriteCell(xw, 2, rowCursor, lockedDataStyle, rowCursor == modelStart ? model.DisplayName : null);
+                    WriteNumber(xw, 3, rowCursor, lockedDataStyle, config.ConfigCode);
                     for (int j = 0; j < runCount; j++)
                     {
                         int? count = j < config.Counts.Count ? config.Counts[j] : null;
-                        if (count.HasValue) WriteNumber(xw, 4 + j, rowCursor, 1, count.Value);
-                        else WriteCell(xw, 4 + j, rowCursor, 1, null);
+                        if (count.HasValue) WriteNumber(xw, 4 + j, rowCursor, lockedDataStyle, count.Value);
+                        else WriteCell(xw, 4 + j, rowCursor, lockedDataStyle, null);
                     }
                     WriteRowEnd(xw);
                     rowCursor++;
@@ -332,18 +341,23 @@ public static class XlsxWriter
         }
 
         WriteRowStart(xw, footerRow);
-        WriteCell(xw, 1, footerRow, 2, WorkbookDocument.FooterText);
+        WriteCell(xw, 1, footerRow, unlockedFooterStyle, WorkbookDocument.FooterTextFor(dataRange));
         WriteRowEnd(xw);
         xw.WriteEndElement(); // sheetData
 
         xw.WriteStartElement("sheetProtection", Main.NamespaceName);
         xw.WriteAttributeString("sheet", "1");
+        // Only cells using the locked data style are read-only. The default and header/footer
+        // styles are explicitly unlocked in styles.xml, so empty cells and surrounding rows
+        // remain editable while structure-changing actions cannot bypass the data lock.
         foreach (string attr in new[] { "formatCells", "formatColumns", "formatRows", "insertRows",
                      "insertColumns", "insertHyperlinks", "deleteColumns", "deleteRows", "sort",
                      "autoFilter", "pivotTables" })
         {
-            xw.WriteAttributeString(attr, "0");
+            xw.WriteAttributeString(attr, "1");
         }
+        xw.WriteAttributeString("selectLockedCells", "0");
+        xw.WriteAttributeString("selectUnlockedCells", "0");
         xw.WriteEndElement();
 
         xw.WriteStartElement("mergeCells", Main.NamespaceName);
@@ -461,14 +475,20 @@ public static class XlsxWriter
       <diagonal/>
     </border>
   </borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="3">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyProtection="1"><protection locked="0" hidden="0"/></xf></cellStyleXfs>
+  <cellXfs count="4">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyProtection="1"><protection locked="0" hidden="0"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1" applyProtection="1">
       <alignment horizontal="center" vertical="center"/>
+      <protection locked="1" hidden="0"/>
     </xf>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1">
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1" applyProtection="1">
       <alignment vertical="center"/>
+      <protection locked="0" hidden="0"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1" applyProtection="1">
+      <alignment horizontal="center" vertical="center"/>
+      <protection locked="0" hidden="0"/>
     </xf>
   </cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>

@@ -19,5 +19,12 @@ public sealed record WorkbookDocument(
     IReadOnlyList<WorkbookRunHeader> Runs,
     IReadOnlyList<WorkbookSheetModel> Sheets)
 {
-    public const string FooterText = "1.0904已设置保护，不可编辑。";
+    /// <summary>
+    /// Footer text must describe the protection actually written for this sheet. Only the
+    /// populated data range is locked; headers, footer and unused cells are unlocked.
+    /// </summary>
+    public static string FooterTextFor(string? dataRange) =>
+        string.IsNullOrWhiteSpace(dataRange)
+            ? "工作表已保护：当前无数据，全部单元格可编辑。"
+            : $"工作表已保护：数据区 {dataRange} 不可编辑，其余单元格可编辑。";
 }

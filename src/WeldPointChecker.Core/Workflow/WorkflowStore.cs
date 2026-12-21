@@ -46,6 +46,7 @@ public sealed class WorkflowStore(string workflowPath)
                 ?? WorkflowDefinition.CreateDefault();
             if (definition.SchemaVersion < WorkflowDefinition.CurrentSchemaVersion)
                 definition = MigrateFromV1(definition);
+            UpgradeDefaultDescriptions(definition);
             definition.Normalize();
             return definition;
         }
@@ -99,6 +100,27 @@ public sealed class WorkflowStore(string workflowPath)
         "done" => "本轮结果入账，可直接继续导入下一个工程",
         _ => ""
     };
+
+    /// <summary>
+    /// v1.6 and earlier hard-coded I001/I003 in two default step descriptions. Upgrade only
+    /// the untouched defaults; descriptions manually edited by the engineer stay intact.
+    /// </summary>
+    private static void UpgradeDefaultDescriptions(WorkflowDefinition definition)
+    {
+        foreach (WorkflowStepDefinition step in definition.Steps ?? [])
+        {
+            if (step.Id == WorkflowStepIds.SwitchCases &&
+                string.Equals(step.Description, "读取 I001 主车型与 I003 Config 分支", StringComparison.Ordinal))
+            {
+                step.Description = WorkflowDefaults.DescriptionOf(WorkflowStepIds.SwitchCases);
+            }
+            else if (step.Id == WorkflowStepIds.Scope &&
+                     string.Equals(step.Description, "按主车型 / Config 开关筛选本轮范围", StringComparison.Ordinal))
+            {
+                step.Description = WorkflowDefaults.DescriptionOf(WorkflowStepIds.Scope);
+            }
+        }
+    }
 
     public void Save(WorkflowDefinition definition)
     {

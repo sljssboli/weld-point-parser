@@ -7,23 +7,25 @@ using WeldPointChecker.Core.Text;
 namespace WeldPointChecker.Core.Pipeline;
 
 /// <summary>
-/// Maintains the Config numbers of the real UB workbooks: the CASE value of the I003
-/// configuration switch (1, 2, 4, 8 … / 50 … / 60 …). I002 routing choices are deliberately
-/// ignored. The mapping is keyed by the numeric Config value so history never shifts when
-/// a firmware version adds new CASE branches.
+/// Maintains the project profile and observed main-program groups. The Config variable is
+/// configurable per project (I003 by default); only the engineer's manual Config list is
+/// persisted as active scope. I002 routing choices are deliberately ignored.
 /// </summary>
 public static class ProfileMapper
 {
-    public static ProjectLedger FindOrCreate(LedgerState state, ProjectAnalysis analysis, string lineName, DateTimeOffset now)
+    /// <summary>Finds the project that an input would reuse, before its rows are analysed.</summary>
+    public static ProjectLedger? FindExisting(LedgerState state, IReadOnlyList<RobotRoot> roots) =>
+        FindReusable(state, ComputeSignature(roots), roots.Select(r => r.Station));
+
+    private static ProjectLedger? FindReusable(
+        LedgerState state, string signature, IEnumerable<string> currentStationSequence)
     {
-        string signature = ComputeSignature(analysis);
         ProjectLedger? project = state.Projects.FirstOrDefault(p =>
             string.Equals(p.Signature, signature, StringComparison.OrdinalIgnoreCase));
-
         if (project is null)
         {
             var currentStations = new HashSet<string>(
-                analysis.Robots.Select(r => r.Station), StringComparer.OrdinalIgnoreCase);
+                currentStationSequence, StringComparer.OrdinalIgnoreCase);
             ProjectLedger? best = null;
             double bestOverlap = 0;
             foreach (ProjectLedger candidate in state.Projects.Where(p => p.Runs.Count > 0))
@@ -41,6 +43,14 @@ public static class ProfileMapper
             }
             project = best;
         }
+        return project;
+    }
+
+    public static ProjectLedger FindOrCreate(LedgerState state, ProjectAnalysis analysis, string lineName, DateTimeOffset now)
+    {
+        string signature = ComputeSignature(analysis);
+        ProjectLedger? project = FindReusable(
+            state, signature, analysis.Robots.Select(r => r.Station));
 
         if (project is null)
         {
@@ -63,8 +73,14 @@ public static class ProfileMapper
     }
 
     public static string ComputeSignature(ProjectAnalysis analysis)
+        => ComputeSignature(analysis.Robots.Select(r => (r.Station, r.RobotName)));
+
+    public static string ComputeSignature(IReadOnlyList<RobotRoot> roots)
+        => ComputeSignature(roots.Select(r => (r.Station, r.RobotName)));
+
+    private static string ComputeSignature(IEnumerable<(string Station, string RobotName)> robots)
     {
-        string joined = string.Join("\u001E", analysis.Robots
+        string joined = string.Join("\u001E", robots
             .Select(r => r.Station.ToUpperInvariant() + "\u001F" + r.RobotName.ToUpperInvariant())
             .OrderBy(s => s, StringComparer.Ordinal));
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(joined));
@@ -73,6 +89,7 @@ public static class ProfileMapper
 
     private static void UpdateMapping(ProjectLedger project, ProjectAnalysis analysis)
     {
+        bool mainProgramsManual = project.Scope?.MainProgramsManual == true;
         var models = analysis.AllRows
             .GroupBy(r => new { r.ModelKey, r.MainCase, r.ModelName, r.ModelDisplayName })
             .OrderBy(g => g.Key.MainCase, NaturalStringComparer.Instance)
@@ -85,6 +102,7 @@ public static class ProfileMapper
                 string.Equals(m.Key, observed.Key.ModelKey, StringComparison.Ordinal));
             if (group is null)
             {
+                if (mainProgramsManual) continue;
                 group = new ModelGroupLedger
                 {
                     Key = observed.Key.ModelKey,
@@ -100,18 +118,10 @@ public static class ProfileMapper
                 group.Name = observed.Key.ModelName;
             }
             group.NormalizeLabel();
-
-            foreach (string rawKey in observed.Select(r => r.RawConfigKey).Distinct(StringComparer.Ordinal)
-                         .OrderBy(k => int.TryParse(k, out int n) ? n : int.MaxValue)
-                         .ThenBy(k => k, NaturalStringComparer.Instance))
-            {
-                if (group.Configs.Any(c => string.Equals(c.RawKey, rawKey, StringComparison.Ordinal))) continue;
-                int lane = int.TryParse(rawKey, out int parsed) ? parsed : group.Configs.Count + 1;
-                group.Configs.Add(new ConfigLaneLedger { RawKey = rawKey, Lane = lane });
-            }
         }
 
-        // Also persist models discovered structurally from MAIN's I001 wrapper branches even
+        // Also persist models discovered structurally from MAIN's configured main-program
+        // variable wrapper branches even
         // when the site COMM-disabled them. This makes every real program-number choice
         // visible to the engineer's manual switches without pre-selecting or auto-disabling it.
         foreach (ScopeModelCandidate candidate in analysis.ModelCatalog)
@@ -120,6 +130,7 @@ public static class ProfileMapper
                 string.Equals(m.Key, candidate.ModelKey, StringComparison.Ordinal));
             if (group is null)
             {
+                if (mainProgramsManual) continue;
                 group = new ModelGroupLedger
                 {
                     Key = candidate.ModelKey,
@@ -128,8 +139,8 @@ public static class ProfileMapper
                 };
                 project.Models.Add(group);
             }
-            // Do not invent Config 1 for a branch that never produced a welding row. Only
-            // Configs actually used by analysis are listed as switches.
+            // Config is deliberately never auto-filled: the engineer adds, deletes and toggles
+            // Config numbers explicitly in the scope panel.
             group.NormalizeLabel();
         }
     }

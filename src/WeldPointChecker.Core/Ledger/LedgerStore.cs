@@ -1,11 +1,17 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Collections.Concurrent;
+using WeldPointChecker.Core.Analysis;
+using WeldPointChecker.Core.Pipeline;
 
 namespace WeldPointChecker.Core.Ledger;
 
 public sealed class LedgerStore(string statePath)
 {
+    private static readonly ConcurrentDictionary<string, object> SaveGates =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public string StatePath { get; } = Path.GetFullPath(statePath);
 
     public static string DefaultStatePath => Path.Combine(
@@ -29,16 +35,30 @@ public sealed class LedgerStore(string statePath)
             string json = File.ReadAllText(StatePath, Encoding.UTF8);
             LedgerState? state = JsonSerializer.Deserialize<LedgerState>(json, JsonOptions);
             if (state is null) return new LedgerState();
-            if (state.SchemaVersion == 3)
+            switch (state.SchemaVersion)
             {
-                MigrateV3ToV4(state);
-                state.SchemaVersion = LedgerState.CurrentSchemaVersion;
-            }
-            else if (state.SchemaVersion != LedgerState.CurrentSchemaVersion)
-            {
-                // v1 numbered Config blocks sequentially (1.., 11.., 21..). v2 uses the real
-                // I003 CASE values and must not mix its history columns with the old layout.
-                return new LedgerState();
+                case 3:
+                    MigrateV3ToV4(state);
+                    state.SchemaVersion = 4;
+                    goto case 4;
+                case 4:
+                    MigrateV4ToV5(state);
+                    state.SchemaVersion = 5;
+                    goto case 5;
+                case 5:
+                    MigrateV5ToV6(state);
+                    state.SchemaVersion = 6;
+                    goto case 6;
+                case 6:
+                    MigrateV6ToV7(state);
+                    state.SchemaVersion = 7;
+                    break;
+                case 7:
+                    break;
+                default:
+                    // v1 numbered Config blocks sequentially. v2+ uses the real I003 CASE values
+                    // and must not mix its history columns with the old layout.
+                    return new LedgerState();
             }
             state.Projects ??= [];
             foreach (ProjectLedger project in state.Projects)
@@ -46,11 +66,20 @@ public sealed class LedgerStore(string statePath)
                 project.Scope ??= new ProjectScopeSettings();
                 project.Scope.Normalize();
                 foreach (ModelGroupLedger model in project.Models ?? [])
+                {
+                    model.Configs ??= [];
                     model.NormalizeLabel();
+                }
             }
             state.LastWorkbookPath = string.IsNullOrWhiteSpace(state.LastWorkbookPath)
                 ? null
                 : state.LastWorkbookPath;
+            // v1.8.2 renamed the product. Existing ledgers keep the stable WeldPointChecker
+            // data directory, but the old default output folder still carries the retired
+            // name in the UI. Point only the exact legacy default at the new folder; leave
+            // custom output folders untouched and do not move any existing workbooks.
+            if (IsLegacyDefaultOutputDirectory(state.OutputDirectory))
+                state.OutputDirectory = CheckService.DefaultOutputDirectory;
             return state;
         }
         catch (JsonException)
@@ -67,6 +96,22 @@ public sealed class LedgerStore(string statePath)
                 // Ignore backup failures; the original state file is left untouched.
             }
             return new LedgerState();
+        }
+    }
+
+    private static bool IsLegacyDefaultOutputDirectory(string? outputDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(outputDirectory)) return false;
+        try
+        {
+            return string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputDirectory)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(CheckService.LegacyDefaultOutputDirectory)),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
         }
     }
 
@@ -111,20 +156,110 @@ public sealed class LedgerStore(string statePath)
         }
     }
 
+    /// <summary>
+    /// v4 (v1.4/v1.5) pre-filled Config switches from the last scan. v5 makes Config an
+    /// explicitly engineer-maintained list: old automatic choices are cleared, while the
+    /// main-program switches, hand-entered model codes and all saved run history are kept.
+    /// </summary>
+    private static void MigrateV4ToV5(LedgerState state)
+    {
+        foreach (ProjectLedger project in state.Projects ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(project.SourcePath))
+                project.SourcePath = project.Runs.LastOrDefault()?.SourcePath;
+            project.Scope ??= new ProjectScopeSettings();
+            project.Scope.DisabledConfigs.Clear();
+            foreach (ModelGroupLedger model in project.Models ?? [])
+            {
+                model.Configs ??= [];
+                model.Configs.Clear();
+                model.NormalizeLabel();
+            }
+        }
+    }
+
+    /// <summary>
+    /// v6 adds engineer-editable static-analysis rules to each project scope. Existing variable
+    /// names, scope switches, model codes and all history stay untouched; an old project uses
+    /// the Yaskawa defaults (CALL/SWITCH/CASE/DEFAULT/ENDSWITCH, SVSPOTMOV, ' and COMM).
+    /// </summary>
+    private static void MigrateV5ToV6(LedgerState state)
+    {
+        foreach (ProjectLedger project in state.Projects ?? [])
+        {
+            project.Scope ??= new ProjectScopeSettings();
+            project.Scope.AnalysisRules ??= new StaticAnalysisRules();
+            project.Scope.AnalysisRules.Normalize();
+        }
+    }
+
+    /// <summary>
+    /// v7 introduces the byte-sized default scope and automatic project-derived filling.
+    /// Lists explicitly maintained under v6 stay manual; otherwise the 1–16 / bit-address
+    /// preset is installed and the next run refreshes it from the real project.
+    /// </summary>
+    private static void MigrateV6ToV7(LedgerState state)
+    {
+        foreach (ProjectLedger project in state.Projects ?? [])
+        {
+            project.Scope ??= new ProjectScopeSettings();
+            project.Models ??= [];
+            bool hadManualConfigs = project.Models.Any(model => model.Configs?.Count > 0);
+            project.Scope.ConfigsManual = hadManualConfigs;
+            project.Scope.MainProgramsManual = false;
+            if (!hadManualConfigs)
+            {
+                List<string> preservedDisabledModels = [.. project.Scope.DisabledModels];
+                ScopePresets.ApplyBuiltInDefaults(project);
+                var validKeys = project.Models.Select(model => model.Key).ToHashSet(StringComparer.Ordinal);
+                project.Scope.DisabledModels = preservedDisabledModels
+                    .Where(validKeys.Contains)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+            }
+        }
+    }
+
     public void Save(LedgerState state)
     {
-        string? directory = Path.GetDirectoryName(StatePath);
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-        string json = JsonSerializer.Serialize(state, JsonOptions);
-        string temp = StatePath + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
+        string fullPath = Path.GetFullPath(StatePath);
+        object gate = SaveGates.GetOrAdd(fullPath, _ => new object());
+        lock (gate)
         {
-            File.WriteAllText(temp, json, new UTF8Encoding(false));
-            File.Move(temp, StatePath, overwrite: true);
-        }
-        finally
-        {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best effort */ }
+            string? directory = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            string json = JsonSerializer.Serialize(state, JsonOptions);
+            Exception? lastError = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                string temp = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    using (var stream = new FileStream(
+                               temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                    {
+                        writer.Write(json);
+                        writer.Flush();
+                        stream.Flush(flushToDisk: true);
+                    }
+                    File.Move(temp, fullPath, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    lastError = ex;
+                    try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best effort */ }
+                    if (attempt < 4) Thread.Sleep(60 * (1 << attempt));
+                }
+                finally
+                {
+                    try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best effort */ }
+                }
+            }
+            throw new IOException(
+                $"无法写入台账文件：{fullPath}。请检查目标文件夹是否可写、文件是否被其他程序占用。",
+                lastError);
         }
     }
 }
