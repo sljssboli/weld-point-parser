@@ -10,9 +10,9 @@
     <RootNamespace>WeldPointChecker.App</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.8.4</Version>
-    <FileVersion>1.8.4.0</FileVersion>
-    <AssemblyVersion>1.8.4.0</AssemblyVersion>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Product>安川机器人焊点数量核对工具</Product>
     <AssemblyTitle>安川机器人焊点数量核对工具 · YaskawaWeldCountChecker</AssemblyTitle>
     <Description>基于安川机器人 JBI 工程项目的焊点数量核对与 Excel 核对表生成工具</Description>

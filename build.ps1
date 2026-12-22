@@ -61,7 +61,7 @@ Invoke-Dotnet -Arguments @(
 $exe = Join-Path $publishDir "$brand.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Publish did not produce $brand.exe" }
 
-$version = '1.8.4'
+$version = '1.0.0'
 Write-Host '[3/4] Updating release executables...'
 $releaseDir = Join-Path $root 'release'
 New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
