@@ -33,10 +33,12 @@ internal static class Program
             ("UB 真实命名规范：I003 Config、I002 路由忽略、车型归并", TestUbConventions),
             ("核对流程：样表格式、仅列实际配置、同日起追加列、变更留痕", TestPipelineHistory),
             ("ZIP 输入与错误输入提示", TestZipAndInvalidInput),
+            ("菱形调用图：共享子程序只展开一次，计数/明细/深度上限保持一致", TestSharedSubroutineNoPathExplosion),
             ("工作流状态机：阶段事件、失败定位、定义保存与手动调整", TestWorkflowStateMachine),
             ("核对范围：默认 1–16 / 位地址、按实际工程自动填充、手动增删/停用与旧状态迁移", TestScopeSwitches),
             ("变量名可配置：主程序号/Config 自定义变量、默认 I001/I003、持久化与重新核对", TestScopeVariables),
             ("静态分析规则：关键字、追加计数指令、注释前缀、工程持久化与审计", TestStaticAnalysisRules),
+            ("旧核对表修复：Allow Edit Range 旧文件在打开前改为锁定数据区", TestLegacyWorkbookRepair),
             ("更名迁移：旧默认输出目录切到新名称，自定义目录与历史路径不变", TestRenameMigration)
         ];
 
@@ -388,6 +390,110 @@ internal static class Program
         AssertOnlyDataRangeLocked(sheet, "A4:D8", "E4");
         AssertTrue(sheet.MergedRanges.Contains("A4:A6") && sheet.MergedRanges.Contains("A7:A8"), "robot merges");
         AssertTrue(sheet.MergedRanges.Contains("B4:B6") && sheet.MergedRanges.Contains("B7:B8"), "model merges");
+    }
+
+    private static void TestSharedSubroutineNoPathExplosion()
+    {
+        using var scope = new TempScope("diamond-graph");
+        string robot = Path.Combine(scope.Path, "Robot", "UB20_R01");
+        Directory.CreateDirectory(robot);
+
+        // MAIN.JBI → S1..S4 (four independent paths) → M1 → (two HUB calls per level) …
+        // Every M level doubles the path count, so the old per-path DFS expanded 2^20 paths
+        // into the same HUB socket.
+        var builder = new StringBuilder();
+        builder.AppendLine("/JOB");
+        builder.AppendLine("SWITCH I001");
+        builder.AppendLine("CASE 4");
+        builder.AppendLine("  SWITCH I003");
+        for (int config = 1; config <= 8; config *= 2)
+        {
+            builder.AppendLine($"  CASE {config}");
+            builder.AppendLine("    CALL JOB:P04_T1E");
+        }
+        builder.AppendLine("  ENDSWITCH");
+        builder.AppendLine("ENDSWITCH");
+        File.WriteAllText(Path.Combine(robot, "MAIN.JBI"), builder.ToString(), Encoding.ASCII);
+        File.WriteAllText(Path.Combine(robot, "P04_T1E.JBI"),
+            string.Join("\r\n", Enumerable.Range(1, 4).Select(i => $"CALL JOB:S{i}")) + "\r\n", Encoding.ASCII);
+
+        const int masterDepth = 20;
+        for (int i = 1; i <= masterDepth; i++)
+        {
+            string calls = i == masterDepth
+                ? "CALL JOB:HUB\r\nCALL JOB:HUB\r\n"
+                : $"CALL JOB:M{i + 1}\r\nCALL JOB:M{i + 1}\r\n";
+            File.WriteAllText(Path.Combine(robot, $"M{i}.JBI"), calls, Encoding.ASCII);
+        }
+        for (int i = 1; i <= 4; i++)
+            File.WriteAllText(Path.Combine(robot, $"S{i}.JBI"), "CALL JOB:M1\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(robot, "HUB.JBI"),
+            "CALL JOB:LEAF1\r\nCALL JOB:LEAF2\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(robot, "LEAF1.JBI"), "SVSPOTMOV\r\nSVSPOTMOV\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(robot, "LEAF2.JBI"), "SVSPOTMOV\r\n", Encoding.ASCII);
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        ProjectAnalysis analysis = new ProjectAnalyzer().Analyze(robot);
+        stopwatch.Stop();
+
+        AssertTrue(stopwatch.Elapsed < TimeSpan.FromSeconds(20),
+            $"analysis must not explode exponentially (took {stopwatch.Elapsed.TotalSeconds:F1}s)");
+        AssertEqual(0, analysis.Diagnostics.Count, "no diagnostics on a well-formed graph");
+        AssertEqual(1, analysis.Robots.Count, "one robot");
+        AssertEqual(4, analysis.Robots[0].Rows.Count, "four Config rows");
+        // Each of the 8 configs reaches HUB through 4 × 2^20 distinct CALL spellings; each HUB
+        // call reaches LEAF1 (2 points) and LEAF2 (1 point) once per spelling.
+        long spellingsPerConfig = 4L * (1L << masterDepth);
+        foreach (RawCheckRow row in analysis.Robots[0].Rows)
+        {
+            AssertEqual(3L * spellingsPerConfig, row.SpotCount, $"Config {row.RawConfigKey} spot count");
+            WeldProgramHit leaf1 = row.WeldPrograms.Single(h => h.ProgramName == "LEAF1.JBI");
+            WeldProgramHit leaf2 = row.WeldPrograms.Single(h => h.ProgramName == "LEAF2.JBI");
+            AssertEqual(2, leaf1.SpotCount, "LEAF1 points per visit");
+            AssertEqual(spellingsPerConfig, (long)leaf1.Occurrences, "LEAF1 visit count");
+            AssertEqual(1, leaf2.SpotCount, "LEAF2 points per visit");
+            AssertEqual(spellingsPerConfig, (long)leaf2.Occurrences, "LEAF2 visit count");
+        }
+
+        // Cycle detection must remain intact: a subgraph that points back into an outer
+        // ancestor must not be cached into a reusable summary.
+        using var cycleScope = new TempScope("diamond-cycle");
+        string cycleRobot = Path.Combine(cycleScope.Path, "Robot", "UB30_R01");
+        Directory.CreateDirectory(cycleRobot);
+        File.WriteAllText(Path.Combine(cycleRobot, "MAIN.JBI"),
+            "SWITCH I001\r\nCASE 4\r\n CALL JOB:P04_T1E\r\nENDSWITCH\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(cycleRobot, "P04_T1E.JBI"),
+            "SWITCH I003\r\nCASE 1\r\n CALL JOB:A\r\nCASE 2\r\n CALL JOB:A\r\nENDSWITCH\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(cycleRobot, "A.JBI"), "CALL JOB:B\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(cycleRobot, "B.JBI"), "CALL JOB:A\r\nSVSPOTMOV\r\n", Encoding.ASCII);
+        ProjectAnalysis cycleAnalysis = new ProjectAnalyzer().Analyze(cycleRobot);
+        AssertEqual(2, cycleAnalysis.Robots[0].Rows.Count, "both Configs still produce rows");
+        AssertTrue(cycleAnalysis.Robots[0].Rows.All(r => r.SpotCount == 1),
+            "cyclic subgraph still counts A→B once per configuration");
+        AssertTrue(cycleAnalysis.Diagnostics.All(d => d.Code == "CallCycle"),
+            "cycle diagnostics preserved");
+
+        // MaxCallDepth must still cap an intentionally over-deep chain after memoization.
+        using var deepScope = new TempScope("deep-chain");
+        string deepRobot = Path.Combine(deepScope.Path, "Robot", "UB40_R01");
+        Directory.CreateDirectory(deepRobot);
+        File.WriteAllText(Path.Combine(deepRobot, "MAIN.JBI"),
+            "SWITCH I001\r\nCASE 4\r\n CALL JOB:P04_T1E\r\nENDSWITCH\r\n", Encoding.ASCII);
+        File.WriteAllText(Path.Combine(deepRobot, "P04_T1E.JBI"),
+            "SWITCH I003\r\nCASE 1\r\n CALL JOB:D1\r\nENDSWITCH\r\n", Encoding.ASCII);
+        const int chainLength = 120;
+        for (int i = 1; i <= chainLength; i++)
+        {
+            string body = i == chainLength
+                ? "SVSPOTMOV\r\n"
+                : $"CALL JOB:D{i + 1}\r\n";
+            File.WriteAllText(Path.Combine(deepRobot, $"D{i}.JBI"), body, Encoding.ASCII);
+        }
+        ProjectAnalysis deepAnalysis = new ProjectAnalyzer().Analyze(deepRobot);
+        AssertEqual(0, deepAnalysis.Robots.Count(r => r.Rows.Count > 0),
+            "robot with only an over-deep chain has no welding rows");
+        AssertTrue(deepAnalysis.Diagnostics.Any(d => d.Code == "CallDepthLimit"),
+            "CallDepthLimit diagnostic preserved");
     }
 
     private static void TestWorkflowStateMachine()
@@ -1075,6 +1181,72 @@ internal static class Program
             string destination = Path.Combine(target, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination, overwrite: false);
+        }
+    }
+
+    private static void TestLegacyWorkbookRepair()
+    {
+        using var scope = new TempScope("legacy-repair");
+        string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
+        string output = Path.Combine(scope.Path, "out");
+        string state = Path.Combine(scope.Path, "state.json");
+        PrepareAllConfigs(project, state, output);
+        CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 22, 9, 0, 0)).Run(
+            project, new CheckOptions { OutputDirectory = output, StatePath = state });
+        AssertOnlyDataRangeLocked(XlsxReader.Read(outcome.WorkbookPath).FindSheet("FE020")!, "A4:D19", "E5");
+
+        // Rewrite the package into the v1.8.1/v1.8.2 shape: allow-edit range over the
+        // data block, everything else locked. Opening it through the repair path must
+        // invert that so the data cells are protected and the rest editable.
+        string workbook = outcome.WorkbookPath;
+        string legacyDir = Path.Combine(scope.Path, "legacy");
+        Directory.CreateDirectory(legacyDir);
+        string legacy = Path.Combine(legacyDir, Path.GetFileName(workbook));
+        RewriteToLegacyProtection(workbook, legacy);
+
+        XlsxSheet legacySheet = XlsxReader.Read(legacy).FindSheet("FE020")!;
+        AssertTrue(legacySheet.EditableRanges.Count > 0, "legacy file carries an allow-edit range");
+        AssertTrue(legacySheet.DefaultCellLocked, "legacy file locks the default style");
+
+        AssertTrue(LegacyWorkbookRepair.TryRepair(legacy, outcome.AuditPath), "legacy workbook repaired");
+        XlsxSnapshot repaired = XlsxReader.Read(legacy);
+        AssertOnlyDataRangeLocked(repaired.FindSheet("FE020")!, "A4:D19", "E5");
+        AssertEqual("11", repaired.FindSheet("FE020")!.Get("D4"), "repaired data preserved");
+        AssertEqual(WorkbookDocument.FooterTextFor("A4:D19"), repaired.FindSheet("FE020")!.Get("A21"),
+            "repaired footer describes the locked data range");
+        AssertTrue(!LegacyWorkbookRepair.TryRepair(legacy, outcome.AuditPath),
+            "already-repaired workbook is not rewritten again");
+    }
+
+    private static void RewriteToLegacyProtection(string source, string destination)
+    {
+        using ZipArchive input = ZipFile.OpenRead(source);
+        using ZipArchive output = ZipFile.Open(destination, ZipArchiveMode.Create);
+        foreach (ZipArchiveEntry entry in input.Entries)
+        {
+            if (!entry.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal) &&
+                entry.FullName != "xl/styles.xml")
+            {
+                ZipArchiveEntry copy = output.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                using (Stream from = entry.Open())
+                using (Stream to = copy.Open()) from.CopyTo(to);
+                continue;
+            }
+            string xml;
+            using (StreamReader reader = new(entry.Open())) xml = reader.ReadToEnd();
+            xml = xml.Replace("locked=\"0\"", "locked=\"1\"", StringComparison.Ordinal);
+            if (entry.FullName != "xl/styles.xml")
+            {
+                xml = xml.Replace("formatCells=\"1\" formatColumns=\"1\" formatRows=\"1\" insertRows=\"1\" insertColumns=\"1\" insertHyperlinks=\"1\" deleteColumns=\"1\" deleteRows=\"1\" sort=\"1\" autoFilter=\"1\" pivotTables=\"1\"",
+                    "formatCells=\"0\" formatColumns=\"0\" formatRows=\"0\" insertRows=\"0\" insertColumns=\"0\" insertHyperlinks=\"0\" deleteColumns=\"0\" deleteRows=\"0\" sort=\"0\" autoFilter=\"0\" pivotTables=\"0\"",
+                    StringComparison.Ordinal);
+                xml = xml.Replace("<mergeCells", "<protectedRanges><protectedRange sqref=\"A4:D19\" name=\"Range1\"/></protectedRanges><mergeCells",
+                    StringComparison.Ordinal);
+                xml = xml.Replace("不可编辑，其余单元格可编辑", "可编辑，其余单元格不可编辑", StringComparison.Ordinal);
+            }
+            ZipArchiveEntry legacyEntry = output.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+            using StreamWriter writer = new(legacyEntry.Open(), new UTF8Encoding(false));
+            writer.Write(xml);
         }
     }
 

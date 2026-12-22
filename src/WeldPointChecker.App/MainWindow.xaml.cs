@@ -14,6 +14,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 using WeldPointChecker.Core;
 using WeldPointChecker.Core.Analysis;
+using WeldPointChecker.Core.Excel;
 using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
@@ -464,7 +465,7 @@ public partial class MainWindow : Window
                 AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        OpenWithShell(run.OutputPath);
+        OpenWithShell(run.OutputPath, run.AuditPath);
     }
 
     private void RenderLedgerStation(string stationName)
@@ -2103,7 +2104,20 @@ public partial class MainWindow : Window
             RefreshRecentButton();
             return;
         }
-        OpenWithShell(path!);
+        OpenWithShell(path!, FindAuditPath(path!));
+    }
+
+    private static string? FindAuditPath(string workbookPath)
+    {
+        string directory = Path.GetDirectoryName(workbookPath) ?? "";
+        if (!Directory.Exists(directory)) return null;
+        string name = Path.GetFileName(workbookPath);
+        const string marker = "焊点统计表_核对_";
+        int index = name.IndexOf(marker, StringComparison.Ordinal);
+        string stamp = index >= 0 ? name[(index + marker.Length)..] : name;
+        string stem = Path.GetFileNameWithoutExtension(stamp);
+        string candidate = Path.Combine(directory, "核对明细_" + stem + ".json");
+        return File.Exists(candidate) ? candidate : null;
     }
 
     private void OpenWorkbook_Click(object sender, RoutedEventArgs e)
@@ -2119,7 +2133,7 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        OpenWithShell(path!);
+        OpenWithShell(path!, FindAuditPath(path!));
     }
 
     private void ErrorBackButton_Click(object sender, RoutedEventArgs e)
@@ -2172,10 +2186,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenWithShell(string filePath)
+    private void OpenWithShell(string filePath, string? auditPath = null)
     {
         try
         {
+            LegacyWorkbookRepair.TryRepair(filePath, auditPath);
             Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
