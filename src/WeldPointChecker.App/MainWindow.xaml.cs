@@ -66,11 +66,7 @@ public partial class MainWindow : Window
             try { _workflowStore.Save(_workflowDefinition); } catch { /* optional presentation preference */ }
         }
         _state = unbound ? new LedgerState() : _store.Load();
-        _outputDirectory = Path.GetFullPath(
-            launch.OutputDirectory
-            ?? _state.OutputDirectory
-            ?? _workspace?.OutputDirectory
-            ?? CheckService.DefaultOutputDirectory);
+        _outputDirectory = ResolveOutputDirectory();
 
         // Register on the window with handledEventsToo=true. Some inner WPF controls
         // (DataGrid, ScrollViewer, TextBox-like templates) mark drag events handled, which
@@ -89,6 +85,19 @@ public partial class MainWindow : Window
 
     private static string WorkspaceWorkflowPath(string statePath, FactoryWorkspace? workspace) =>
         workspace is not null ? workspace.WorkflowPath : WorkflowStore.PathForState(statePath);
+
+    /// <summary>
+    /// Factory mode always stores results under &lt;factory&gt;\核对结果; only a standalone
+    /// --state/--output run may use a separate folder.
+    /// </summary>
+    private string ResolveOutputDirectory()
+    {
+        if (_workspace is not null) return Path.GetFullPath(_workspace.OutputDirectory);
+        return Path.GetFullPath(
+            _launch.OutputDirectory
+            ?? _state.OutputDirectory
+            ?? CheckService.DefaultOutputDirectory);
+    }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -351,7 +360,9 @@ public partial class MainWindow : Window
             WarningText.Text = "";
         }
 
-        _outputDirectory = outcome?.OutputDirectory ?? _state.OutputDirectory ?? _outputDirectory;
+        _outputDirectory = _workspace is not null
+            ? Path.GetFullPath(_workspace.OutputDirectory)
+            : outcome?.OutputDirectory ?? _state.OutputDirectory ?? _outputDirectory;
         UpdateOutputBar();
         BuildProjectTabs(project);
         BuildStationTabs(station);
@@ -678,7 +689,7 @@ public partial class MainWindow : Window
             CheckOutcome outcome = await Task.Run(() => _service.Run(inputPath, options, progress, default, stageProgress));
             _lastOutcome = outcome;
             _state = _store.Load();
-            _outputDirectory = outcome.OutputDirectory;
+            _outputDirectory = ResolveOutputDirectory();
             ProjectLedger? ledgerProject = _state.Projects.FirstOrDefault(p =>
                 p.Runs.Any(r => string.Equals(r.OutputPath, outcome.WorkbookPath, StringComparison.OrdinalIgnoreCase)));
             if (ledgerProject is null)
@@ -2101,16 +2112,16 @@ public partial class MainWindow : Window
 
     private void UpdateOutputBar()
     {
-        OutputPathText.Text = _outputDirectory;
-        OutputPathText.ToolTip = _outputDirectory;
-        if (FactoryPathText is not null)
+        if (FactoryPathText is null) return;
+        if (_workspace is null)
         {
-            string factoryText = _workspace is null
-                ? "尚未打开工厂目录：请点左上角「文件」→「新建工厂目录…」或「打开工厂目录…」"
-                : $"工厂数据目录：{_workspace.RootPath}";
-            FactoryPathText.Text = factoryText;
-            FactoryPathText.ToolTip = factoryText;
+            const string unbound = "尚未打开工厂目录：请点左上角「文件」→「新建工厂目录…」或「打开工厂目录…」";
+            FactoryPathText.Text = unbound;
+            FactoryPathText.ToolTip = unbound;
+            return;
         }
+        FactoryPathText.Text = _workspace.RootPath;
+        FactoryPathText.ToolTip = $"{_workspace.RootPath}\n核对结果保存在：{_workspace.OutputDirectory}";
     }
 
     private void RefreshFileMenu()
@@ -2181,8 +2192,7 @@ public partial class MainWindow : Window
             _workflowStore = new WorkflowStore(workspace.WorkflowPath);
             _workflowDefinition = _workflowStore.Load();
             _state = _store.Load();
-            _outputDirectory = Path.GetFullPath(
-                _launch.OutputDirectory ?? _state.OutputDirectory ?? workspace.OutputDirectory);
+            _outputDirectory = Path.GetFullPath(workspace.OutputDirectory);
             _lastOutcome = null;
             _selectedProject = null;
             _selectedStation = null;
@@ -2208,7 +2218,7 @@ public partial class MainWindow : Window
         {
             bool migrated = FactoryWorkspaceMigration.MigrateFromLegacy(_workspace, DateTimeOffset.Now);
             _state = _store.Load();
-            _outputDirectory = Path.GetFullPath(_state.OutputDirectory ?? _workspace.OutputDirectory);
+            _outputDirectory = Path.GetFullPath(_workspace.OutputDirectory);
             UpdateOutputBar();
             RefreshFileMenu();
             RefreshRecentButton();
@@ -2297,10 +2307,19 @@ public partial class MainWindow : Window
 
     private void OpenOutputFolder_Click(object sender, RoutedEventArgs e)
     {
+        if (_workspace is null && string.IsNullOrWhiteSpace(_launch.StatePath))
+        {
+            MessageBox.Show(this,
+                "请先通过左上角「文件」菜单新建或打开工厂数据目录。\n\n" +
+                "核对结果会自动保存在工厂数据目录下的「核对结果」子文件夹。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        string target = _workspace?.OutputDirectory ?? _outputDirectory;
         try
         {
-            Directory.CreateDirectory(_outputDirectory);
-            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + _outputDirectory + "\"")
+            Directory.CreateDirectory(target);
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + target + "\"")
             {
                 UseShellExecute = true
             });
@@ -2308,34 +2327,6 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             MessageBox.Show(this, "无法打开输出文件夹：\n" + ex.Message, AppInfo.ProductName,
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-    }
-
-    private void ChangeOutputFolder_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog
-        {
-            Title = "选择核对结果的保存文件夹",
-            Multiselect = false
-        };
-        if (Directory.Exists(_outputDirectory)) dialog.InitialDirectory = _outputDirectory;
-        if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName)) return;
-
-        try
-        {
-            string selected = Path.GetFullPath(dialog.FolderName);
-            Directory.CreateDirectory(selected);
-            _outputDirectory = selected;
-            _state = _store.Load();
-            _state.OutputDirectory = selected;
-            _store.Save(_state);
-            UpdateOutputBar();
-            RefreshRecentButton();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, "无法更改输出文件夹：\n" + ex.Message, AppInfo.ProductName,
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }

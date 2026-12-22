@@ -839,7 +839,7 @@
                 </Border>
             </Grid>
 
-            <!-- Output folder / recent actions bar -->
+            <!-- Factory directory / result actions bar -->
             <Grid Grid.Row="3" Margin="32,0,32,18" MinHeight="46">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="31" Height="31" CornerRadius="4" Background="#282D35">
@@ -847,18 +847,13 @@
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="核对结果保存位置" FontSize="10.5" Foreground="{StaticResource SubtleBrush}"/>
-                        <TextBlock x:Name="OutputPathText" FontSize="12.2" FontWeight="SemiBold"
+                        <TextBlock Text="工厂数据目录" FontSize="10.5" Foreground="{StaticResource SubtleBrush}"/>
+                        <TextBlock x:Name="FactoryPathText" FontSize="12.2" FontWeight="SemiBold"
                                    Foreground="#ABB3BE" MaxWidth="630" TextTrimming="CharacterEllipsis"
                                    Margin="0,1,0,0"/>
-                        <TextBlock x:Name="FactoryPathText" FontSize="10.5"
-                                   Foreground="{StaticResource TextDisabledBrush}" MaxWidth="630"
-                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource GhostButton}" Click="ChangeOutputFolder_Click"
-                            Content="更改输出文件夹" Margin="0,0,4,0"/>
                     <Button x:Name="OpenOutputFolderButton" Style="{StaticResource GhostButton}"
                             Click="OpenOutputFolder_Click" Content="打开输出文件夹"/>
                 </StackPanel>
