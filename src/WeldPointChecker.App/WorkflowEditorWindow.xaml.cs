@@ -20,6 +20,13 @@ public partial class WorkflowEditorWindow : Window
         RenderRows();
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
+            DarkTitleBar.Apply(source.Handle);
+    }
+
     private static WorkflowStepEditItem Clone(WorkflowStepDefinition step) => new()
     {
         Id = step.Id,
@@ -118,9 +125,9 @@ public partial class WorkflowEditorWindow : Window
 
     private sealed class EditorRow
     {
-        private static readonly Brush FieldBorder = new SolidColorBrush(Color.FromRgb(0xD3, 0xDE, 0xD9));
-        private static readonly Brush FieldBackground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFD));
-        private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x20, 0x3E, 0x43));
+        private static readonly Brush FieldBorder = new SolidColorBrush(Color.FromRgb(0x3D, 0x44, 0x4E));
+        private static readonly Brush FieldBackground = new SolidColorBrush(Color.FromRgb(0x17, 0x1A, 0x1E));
+        private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0xDD, 0xE1, 0xE7));
 
         public Border Container { get; }
         public TextBlock IndexText { get; } = new() { FontSize = 12, FontWeight = FontWeights.Bold };
@@ -173,10 +180,10 @@ public partial class WorkflowEditorWindow : Window
 
             Container = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0xF8, 0xFA, 0xF6)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0xDE, 0xE5, 0xDF)),
+                Background = new SolidColorBrush(Color.FromRgb(0x28, 0x2D, 0x35)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x31, 0x37, 0x3F)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(14),
+                CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 9, 10, 9),
                 Margin = new Thickness(4, 4, 4, 4),
                 Child = grid

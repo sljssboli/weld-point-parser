@@ -7,10 +7,13 @@ using WeldPointChecker.Core.Pipeline;
 
 namespace WeldPointChecker.Core.Ledger;
 
-public sealed class LedgerStore(string statePath)
+public sealed class LedgerStore(string statePath, string? workspaceRoot = null)
 {
     private static readonly ConcurrentDictionary<string, object> SaveGates =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly string? _workspaceRoot = string.IsNullOrWhiteSpace(workspaceRoot)
+        ? null
+        : Path.GetFullPath(workspaceRoot);
 
     public string StatePath { get; } = Path.GetFullPath(statePath);
 
@@ -80,6 +83,8 @@ public sealed class LedgerStore(string statePath)
             // custom output folders untouched and do not move any existing workbooks.
             if (IsLegacyDefaultOutputDirectory(state.OutputDirectory))
                 state.OutputDirectory = CheckService.DefaultOutputDirectory;
+            if (_workspaceRoot is not null)
+                RebaseWorkspacePaths(state, _workspaceRoot);
             return state;
         }
         catch (JsonException)
@@ -220,8 +225,58 @@ public sealed class LedgerStore(string statePath)
         }
     }
 
+    /// <summary>
+    /// A factory workspace can be zipped, moved or handed over to another engineer. Recorded
+    /// workbook/audit/output paths that lived inside the previous workspace root are remapped
+    /// to the new root so the history keeps opening after the move.
+    /// </summary>
+    internal static void RebaseWorkspacePaths(LedgerState state, string newRoot)
+    {
+        string currentRoot = Path.GetFullPath(newRoot);
+        string? previousRoot = string.IsNullOrWhiteSpace(state.DataDirectory)
+            ? null
+            : Path.GetFullPath(state.DataDirectory);
+        state.DataDirectory = currentRoot;
+        if (previousRoot is null ||
+            string.Equals(previousRoot, currentRoot, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        string oldPrefix = previousRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                           + Path.DirectorySeparatorChar;
+        string newPrefix = currentRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                           + Path.DirectorySeparatorChar;
+
+        string? Rebase(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return path;
+            try
+            {
+                string full = Path.GetFullPath(path);
+                if (full.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+                    return newPrefix + full[oldPrefix.Length..];
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // Keep the original value; a malformed historical path must not block loading.
+            }
+            return path;
+        }
+
+        state.OutputDirectory = Rebase(state.OutputDirectory);
+        state.LastWorkbookPath = Rebase(state.LastWorkbookPath);
+        foreach (ProjectLedger project in state.Projects ?? [])
+        {
+            foreach (RunLedger run in project.Runs ?? [])
+            {
+                run.OutputPath = Rebase(run.OutputPath) ?? run.OutputPath;
+                run.AuditPath = Rebase(run.AuditPath) ?? run.AuditPath;
+            }
+        }
+    }
+
     public void Save(LedgerState state)
     {
+        if (_workspaceRoot is not null) state.DataDirectory = _workspaceRoot;
         string fullPath = Path.GetFullPath(StatePath);
         object gate = SaveGates.GetOrAdd(fullPath, _ => new object());
         lock (gate)

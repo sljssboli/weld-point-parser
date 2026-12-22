@@ -8,16 +8,136 @@
         Icon="pack://application:,,,/YaskawaWeldCountChecker;component/Assets/app.ico"
         Width="1720" Height="980" MinWidth="1400" MinHeight="820"
         WindowStartupLocation="CenterScreen"
-        Background="#F5F2EA"
+        Background="#1B1E23"
         FontFamily="{StaticResource UiFont}"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         AllowDrop="True"
         Loaded="Window_Loaded">
 
     <Window.Resources>
+        <ControlTemplate x:Key="DarkSubmenuItemTemplate" TargetType="{x:Type MenuItem}">
+            <Border x:Name="Bd" Background="Transparent" CornerRadius="3"
+                    Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                                  VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="#6F7883"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <ControlTemplate x:Key="DarkSubmenuHeaderTemplate" TargetType="{x:Type MenuItem}">
+            <Grid>
+                <Border x:Name="Bd" Background="Transparent" CornerRadius="3"
+                        Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter Grid.Column="0" ContentSource="Header" RecognizesAccessKey="True"
+                                          VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="▸" FontSize="10" Foreground="#949DAA"
+                                   Margin="18,0,0,0" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+                <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-2"
+                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                       AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                    <Border Background="#22262C" BorderBrush="#31373F" BorderThickness="1"
+                            CornerRadius="4" Padding="4" MinWidth="200" MaxWidth="520">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                </Trigger>
+                <Trigger Property="IsSubmenuOpen" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <ControlTemplate x:Key="DarkTopLevelHeaderTemplate" TargetType="{x:Type MenuItem}">
+            <Grid>
+                <Border x:Name="Bd" Background="Transparent" CornerRadius="4"
+                        Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                                      VerticalAlignment="Center"/>
+                </Border>
+                <Popup x:Name="PART_Popup" Placement="Bottom"
+                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                       AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                    <Border Background="#22262C" BorderBrush="#31373F" BorderThickness="1"
+                            CornerRadius="4" Padding="4" MinWidth="230">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter Grid.IsSharedSizeScope="True"/>
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                </Trigger>
+                <Trigger Property="IsSubmenuOpen" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <Style x:Key="DarkMenuItemStyle" TargetType="{x:Type MenuItem}">
+            <Setter Property="Foreground" Value="#DDE1E7"/>
+            <Setter Property="Background" Value="#22262C"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template" Value="{StaticResource DarkSubmenuItemTemplate}"/>
+            <Style.Triggers>
+                <Trigger Property="Role" Value="SubmenuHeader">
+                    <Setter Property="Template" Value="{StaticResource DarkSubmenuHeaderTemplate}"/>
+                </Trigger>
+                <Trigger Property="Role" Value="TopLevelHeader">
+                    <Setter Property="Template" Value="{StaticResource DarkTopLevelHeaderTemplate}"/>
+                </Trigger>
+                <Trigger Property="Role" Value="TopLevelItem">
+                    <Setter Property="Template" Value="{StaticResource DarkSubmenuItemTemplate}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="MenuBarItemStyle" TargetType="{x:Type MenuItem}"
+               BasedOn="{StaticResource DarkMenuItemStyle}">
+            <Setter Property="Foreground" Value="#ABB3BE"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+
+        <Style x:Key="DarkSeparatorStyle" TargetType="{x:Type Separator}">
+            <Setter Property="Background" Value="#31373F"/>
+            <Setter Property="Margin" Value="6,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Separator}">
+                        <Border Height="1" Background="#31373F" Margin="4,4"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="PreviewHeaderStyle" TargetType="{x:Type DataGridColumnHeader}">
-            <Setter Property="Background" Value="#17383F"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Background" Value="#171A1E"/>
+            <Setter Property="Foreground" Value="#DDE1E7"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12"/>
@@ -41,7 +161,7 @@
         <Style x:Key="PreviewCellStyle" TargetType="{x:Type DataGridCell}">
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="Foreground" Value="#213C42"/>
+            <Setter Property="Foreground" Value="#DDE1E7"/>
             <Setter Property="FontSize" Value="12.3"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -57,7 +177,7 @@
         </Style>
 
         <Style x:Key="ModelScopeCheckStyle" TargetType="{x:Type CheckBox}">
-            <Setter Property="Foreground" Value="#345156"/>
+            <Setter Property="Foreground" Value="#ABB3BE"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -65,8 +185,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type CheckBox}">
-                        <Border x:Name="Bd" Background="#F2F6F1" BorderBrush="#DCE6DE" BorderThickness="1"
-                                CornerRadius="11" Padding="8,4">
+                        <Border x:Name="Bd" Background="#282D35" BorderBrush="#31373F" BorderThickness="1"
+                                CornerRadius="4" Padding="8,4">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -74,20 +194,20 @@
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
                                 <Border x:Name="Track" Grid.Column="1" Width="28" Height="16" CornerRadius="8"
-                                        Background="#C7D2CC" Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <Ellipse x:Name="Knob" Width="12" Height="12" Fill="#FFFFFF"
+                                        Background="#3D444E" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <Ellipse x:Name="Knob" Width="12" Height="12" Fill="#DDE1E7"
                                              HorizontalAlignment="Left" Margin="2,0,0,0"/>
                                 </Border>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E1F2E9"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#A5D2BC"/>
-                                <Setter TargetName="Track" Property="Background" Value="#1B9871"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#26312A"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#3B4C40"/>
+                                <Setter TargetName="Track" Property="Background" Value="#7FAF8F"/>
                                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                                 <Setter TargetName="Knob" Property="Margin" Value="0,0,2,0"/>
-                                <Setter Property="Foreground" Value="#14624F"/>
+                                <Setter Property="Foreground" Value="#7FAF8F"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.45"/>
@@ -99,7 +219,7 @@
         </Style>
 
         <Style x:Key="ConfigScopeCheckStyle" TargetType="{x:Type CheckBox}">
-            <Setter Property="Foreground" Value="#6F8585"/>
+            <Setter Property="Foreground" Value="#949DAA"/>
             <Setter Property="FontSize" Value="10.7"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0"/>
@@ -108,14 +228,14 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type CheckBox}">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="#A5B5B1"
+                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="#6F7883"
                                      VerticalAlignment="Center" Margin="0,0,5,0"/>
                             <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Dot" Property="Fill" Value="#1B9871"/>
-                                <Setter Property="Foreground" Value="#14624F"/>
+                                <Setter TargetName="Dot" Property="Fill" Value="#7FAF8F"/>
+                                <Setter Property="Foreground" Value="#7FAF8F"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
@@ -129,7 +249,7 @@
 
         <Style x:Key="ConfigRemoveButtonStyle" TargetType="{x:Type Button}">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#96AAA5"/>
+            <Setter Property="Foreground" Value="#6F7883"/>
             <Setter Property="FontFamily" Value="Segoe UI Symbol, Microsoft YaHei UI"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Width" Value="17"/>
@@ -147,8 +267,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F8E1D7"/>
-                                <Setter Property="Foreground" Value="#B55635"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#3A2A28"/>
+                                <Setter Property="Foreground" Value="#C08072"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.35"/>
@@ -158,40 +278,98 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="ScopeActionButton" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#ABB3BE"/>
+            <Setter Property="BorderBrush" Value="#6B7480"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="False"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2F353E"/>
+                                <Setter Property="Foreground" Value="#DDE1E7"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3A424C"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.42"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#31373F"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid ClipToBounds="True">
-        <Grid.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FAF7EF" Offset="0"/>
-                <GradientStop Color="#F3F4EC" Offset="0.52"/>
-                <GradientStop Color="#EEF3F1" Offset="1"/>
-            </LinearGradientBrush>
-        </Grid.Background>
-
-        <Canvas IsHitTestVisible="False" ClipToBounds="True">
-            <Ellipse Canvas.Right="-180" Canvas.Top="-280" Width="690" Height="690" Fill="#24F3B746"/>
-            <Ellipse Canvas.Left="-360" Canvas.Bottom="-460" Width="880" Height="880" Fill="#1D58A8A0"/>
-            <Ellipse Canvas.Right="130" Canvas.Bottom="-155" Width="330" Height="330" Stroke="#36D6B675" StrokeThickness="1.3"/>
-            <Ellipse Canvas.Right="182" Canvas.Bottom="-100" Width="220" Height="220" Stroke="#20D6B675" StrokeThickness="1"/>
-        </Canvas>
-
+    <Grid ClipToBounds="True" Background="#1B1E23">
         <Grid>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <!-- Top menu strip: full-width app bar, integrated with the dark palette -->
+            <Border Grid.Row="0" Background="#171A1E" BorderBrush="#31373F"
+                    BorderThickness="0,0,0,1" Padding="34,4,34,4">
+                <Menu Background="Transparent" BorderThickness="0" VerticalAlignment="Center">
+                    <Menu.Resources>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#22262C"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#DDE1E7"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.MenuHighlightBrushKey}" Color="#2F353E"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2F353E"/>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#DDE1E7"/>
+                        <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource DarkMenuItemStyle}"/>
+                        <Style TargetType="{x:Type Separator}" BasedOn="{StaticResource DarkSeparatorStyle}"/>
+                    </Menu.Resources>
+                    <MenuItem x:Name="FileMenu" Header="文件(F)" Style="{StaticResource MenuBarItemStyle}">
+                        <MenuItem Header="导入工程文件夹…" Click="ChooseFolder_Click"
+                                  ToolTip="选择包含 MAIN.JBI 的机器人工程文件夹"/>
+                        <MenuItem Header="导入压缩包 / JBI…" Click="ChooseArchive_Click"
+                                  ToolTip="选择 .zip / .7z / .rar 工程压缩包或单个 .jbi 文件"/>
+                        <Separator/>
+                        <MenuItem x:Name="RecentMenuItem" Header="打开最近核对表" Click="RecentButton_Click"/>
+                        <Separator/>
+                        <MenuItem Header="新建工厂目录…" Click="NewFactoryFolder_Click"
+                                  ToolTip="新建一个文件夹作为一个工厂，所有台账/流程/结果都保存在其中"/>
+                        <MenuItem Header="打开工厂目录…" Click="ChangeFactoryFolder_Click"
+                                  ToolTip="选择已有工厂数据目录（包括从别人那里收到的压缩目录解压后的文件夹）"/>
+                        <MenuItem x:Name="RecentFactoryMenu" Header="打开最近的工厂目录">
+                            <MenuItem Header="（暂无）" IsEnabled="False"/>
+                        </MenuItem>
+                        <Separator/>
+                        <MenuItem x:Name="MigrateLegacyMenuItem" Header="把旧版本机台账迁入当前工厂目录…"
+                                  Click="MigrateLegacyIntoCurrent_Click"
+                                  ToolTip="把 %LOCALAPPDATA%\WeldPointChecker 的台账与流程复制到当前工厂目录，旧文件保留"/>
+                        <Separator/>
+                        <MenuItem Header="退出" Click="Exit_Click"/>
+                    </MenuItem>
+                </Menu>
+            </Border>
+
             <!-- Brand / status header -->
-            <Grid Grid.Row="0" Margin="44,28,44,0">
+            <Grid Grid.Row="1" Margin="44,16,44,0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="50" Height="50" CornerRadius="15" Background="#15353C">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270"
-                                              Color="#173C44" Opacity="0.18"/>
-                        </Border.Effect>
-                        <TextBlock Text="焊" FontSize="24" FontWeight="Bold" Foreground="#FFF4D6"
+                    <Border Width="50" Height="50" CornerRadius="6" Background="#3A3126" BorderBrush="#574838" BorderThickness="1">
+                        <TextBlock Text="焊" FontSize="24" FontWeight="Bold" Foreground="#C89A66"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
@@ -199,10 +377,10 @@
                                    Foreground="{StaticResource InkBrush}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <TextBlock Text="YASKAWA ROBOT" FontSize="10" FontWeight="SemiBold"
-                                       Foreground="#6D8586" VerticalAlignment="Center"/>
-                            <Border Width="1" Height="11" Background="#ABC0BB" Margin="10,0" VerticalAlignment="Center"/>
+                                       Foreground="#949DAA" VerticalAlignment="Center"/>
+                            <Border Width="1" Height="11" Background="#31373F" Margin="10,0" VerticalAlignment="Center"/>
                             <TextBlock Text="JBI 工程 · 焊点数量核对" FontSize="11"
-                                       Foreground="#6D8586" VerticalAlignment="Center"/>
+                                       Foreground="#949DAA" VerticalAlignment="Center"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
@@ -214,11 +392,11 @@
                     <Button x:Name="RecentButton" Style="{StaticResource GhostButton}"
                             Content="打开最近核对表" Click="RecentButton_Click" Visibility="Collapsed"
                             Margin="0,0,8,0"/>
-                    <Border Background="#DDF1E7" CornerRadius="15" Padding="13,7"
-                            BorderBrush="#C9E7D9" BorderThickness="1" VerticalAlignment="Center">
+                    <Border Background="#26312A" CornerRadius="6" Padding="13,7"
+                            BorderBrush="#3B4C40" BorderThickness="1" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="7" Height="7" Fill="#1B9871" VerticalAlignment="Center"/>
-                            <TextBlock Text="本地离线处理 · 不上传程序" FontSize="11.5" Foreground="#286455"
+                            <Ellipse Width="7" Height="7" Fill="#7FAF8F" VerticalAlignment="Center"/>
+                            <TextBlock Text="本地离线处理 · 不上传程序" FontSize="11.5" Foreground="#7FAF8F"
                                        Margin="7,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
@@ -226,7 +404,7 @@
             </Grid>
 
             <!-- Main content: workflow state machine + page content -->
-            <Grid Grid.Row="1" Margin="32,16,32,12">
+            <Grid Grid.Row="2" Margin="32,16,32,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="340"/>
                     <ColumnDefinition Width="16"/>
@@ -235,12 +413,8 @@
                     <ColumnDefinition Width="340"/>
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Background="#FFFFFC" CornerRadius="22"
-                        BorderBrush="#DCE4DE" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
-                                          Color="#193A40" Opacity="0.08"/>
-                    </Border.Effect>
+                <Border Grid.Column="0" Background="#22262C" CornerRadius="6"
+                        BorderBrush="#31373F" BorderThickness="1">
                     <Grid Margin="18,17,18,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -252,11 +426,12 @@
                         <Grid Grid.Row="0">
                             <StackPanel>
                                 <TextBlock Text="WORKFLOW STATE" FontSize="9.5" FontWeight="SemiBold"
-                                           Foreground="#899D9B"/>
+                                           Foreground="#6F7883"/>
                                 <TextBlock Text="工作流程 · 状态机" FontSize="18" FontWeight="Bold"
                                            Foreground="{StaticResource InkBrush}" Margin="0,2,0,0"/>
                             </StackPanel>
                             <Button x:Name="WorkflowEditButton" Style="{StaticResource GhostButton}"
+                                    Foreground="#C89A66"
                                     Content="编辑流程" Click="EditWorkflow_Click"
                                     HorizontalAlignment="Right" VerticalAlignment="Top"
                                     Padding="9,6" FontSize="11.5"
@@ -265,12 +440,12 @@
 
                         <Grid Grid.Row="1" Margin="0,13,0,11">
                             <Border x:Name="WorkflowPhaseBadge" HorizontalAlignment="Left"
-                                    Background="#EFF3EE" CornerRadius="11" Padding="10,5">
+                                    Background="#282D35" BorderBrush="#3D444E" BorderThickness="1" CornerRadius="4" Padding="10,5">
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse x:Name="WorkflowPhaseDot" Width="7" Height="7"
-                                             Fill="#8A9B9A" VerticalAlignment="Center"/>
+                                             Fill="#949DAA" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="WorkflowPhaseText" Text="待命" FontSize="11.5"
-                                               FontWeight="SemiBold" Foreground="#47666A"
+                                               FontWeight="SemiBold" Foreground="#ABB3BE"
                                                Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
@@ -284,16 +459,16 @@
                             <StackPanel x:Name="WorkflowStepsPanel" Margin="0,0,4,0"/>
                         </ScrollViewer>
 
-                        <Border Grid.Row="3" BorderBrush="#E4EADF" BorderThickness="0,1,0,0"
+                        <Border Grid.Row="3" BorderBrush="#31373F" BorderThickness="0,1,0,0"
                                 Padding="0,10,0,0" Margin="0,8,0,0">
                             <StackPanel>
-                                <TextBlock Text="当前状态" FontSize="10.5" Foreground="#899D9B"/>
+                                <TextBlock Text="当前状态" FontSize="10.5" Foreground="#949DAA"/>
                                 <TextBlock x:Name="WorkflowDetailText" Text="等待导入工程"
-                                           FontSize="12" Foreground="#35565A" TextWrapping="Wrap"
+                                           FontSize="12" Foreground="#ABB3BE" TextWrapping="Wrap"
                                            LineHeight="19" Margin="0,3,0,0" MaxHeight="58"
                                            TextTrimming="CharacterEllipsis"/>
                                 <TextBlock x:Name="WorkflowHistoryText" Text="状态轨迹：待命"
-                                           FontSize="10.5" Foreground="#879A9C" TextWrapping="Wrap"
+                                           FontSize="10.5" Foreground="#6F7883" TextWrapping="Wrap"
                                            LineHeight="16" Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
@@ -304,60 +479,50 @@
 
                 <!-- Idle -->
                 <Grid x:Name="IdlePanel">
-                    <Border x:Name="DropCard" CornerRadius="28" Background="#FFFFFC"
-                            BorderBrush="#DCE4DE" BorderThickness="1">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="34" ShadowDepth="12" Direction="270"
-                                              Color="#193A40" Opacity="0.12"/>
-                        </Border.Effect>
+                    <Border x:Name="DropCard" CornerRadius="6" Background="#22262C"
+                            BorderBrush="#3D444E" BorderThickness="1">
                         <Grid>
-                            <Rectangle x:Name="DashBorder" Margin="4" RadiusX="24" RadiusY="24"
-                                       Stroke="#C6D3CC" StrokeThickness="1.35" StrokeDashArray="3.2 3"
+                            <Rectangle x:Name="DashBorder" Margin="4" RadiusX="5" RadiusY="5"
+                                       Stroke="#3D444E" StrokeThickness="1.35" StrokeDashArray="3.2 3"
                                        StrokeDashCap="Round" Fill="Transparent"/>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                         Margin="28,14,28,14">
                                 <Grid Width="106" Height="106" HorizontalAlignment="Center">
-                                    <Ellipse Width="106" Height="106" Fill="#FFF1D2"/>
-                                    <Ellipse Width="86" Height="86" Fill="#FFD667"/>
-                                    <Ellipse Width="86" Height="86" Stroke="#F1BA3D" StrokeThickness="1"/>
+                                    <Ellipse Width="106" Height="106" Fill="#3A3126" Stroke="#574838" StrokeThickness="1"/>
+                                    <Ellipse Width="86" Height="86" Fill="#3A3126" Stroke="#574838" StrokeThickness="1"/>
                                     <Viewbox Width="64" Height="64" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Canvas Width="96" Height="96">
                                             <Path Data="M13,39 L32,39 L40,47 L82,47 C85,47 87,50 87,54 L87,77 C87,82 83,86 78,86 L19,86 C14,86 11,82 11,77 Z"
-                                                  Fill="#FFD15C" Stroke="#14343B" StrokeThickness="3.2"
+                                                  Fill="Transparent" Stroke="#C89A66" StrokeThickness="3.2"
                                                   StrokeLineJoin="Round"/>
                                             <Path Data="M49,15 L49,57 M35,44 L49,58 L63,44"
-                                                  Stroke="#14343B" StrokeThickness="6"
+                                                  Stroke="#C89A66" StrokeThickness="6"
                                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                                   StrokeLineJoin="Round"/>
                                         </Canvas>
                                     </Viewbox>
                                 </Grid>
                                 <TextBlock x:Name="DropTitle" Text="把机器人工程拖到这里"
-                                           FontSize="30" FontWeight="Bold" Foreground="{StaticResource InkBrush}"
+                                           FontSize="26" FontWeight="Bold" Foreground="{StaticResource InkBrush}"
                                            HorizontalAlignment="Center" Margin="0,15,0,0"/>
-                                <TextBlock x:Name="DropSubtitle"
-                                           Text="松开鼠标即开始核对 · 工程文件夹、ZIP / 7Z / RAR 压缩包均可"
-                                           FontSize="14" Foreground="{StaticResource MutedBrush}"
-                                           HorizontalAlignment="Center" Margin="0,9,0,0"
-                                           TextWrapping="Wrap" TextAlignment="Center" MaxWidth="610"/>
                                 <Border x:Name="ScopeNoticeBorder" Visibility="Collapsed"
-                                        Background="#FFF5D9" BorderBrush="#EACB80" BorderThickness="1"
-                                        CornerRadius="12" Padding="14,9" Margin="0,14,0,0" MaxWidth="610">
-                                    <TextBlock x:Name="ScopeNoticeText" FontSize="12" Foreground="#765614"
+                                        Background="#332D22" BorderBrush="#574838" BorderThickness="1"
+                                        CornerRadius="4" Padding="14,9" Margin="0,14,0,0" MaxWidth="610">
+                                    <TextBlock x:Name="ScopeNoticeText" FontSize="12" Foreground="#C9A96A"
                                                TextWrapping="Wrap" TextAlignment="Center" LineHeight="19"/>
                                 </Border>
                                 <WrapPanel HorizontalAlignment="Center" Margin="0,18,0,0">
-                                    <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
-                                        <TextBlock Text="自动定位 MAIN.JBI" FontSize="11.5" Foreground="#385B5D"/>
+                                    <Border Background="#282D35" CornerRadius="4" Padding="12,6" Margin="4">
+                                        <TextBlock Text="自动定位 MAIN.JBI" FontSize="11.5" Foreground="#ABB3BE"/>
                                     </Border>
-                                    <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
-                                        <TextBlock Text="追踪 SWITCH / CASE 分支" FontSize="11.5" Foreground="#385B5D"/>
+                                    <Border Background="#282D35" CornerRadius="4" Padding="12,6" Margin="4">
+                                        <TextBlock Text="追踪 SWITCH / CASE 分支" FontSize="11.5" Foreground="#ABB3BE"/>
                                     </Border>
-                                    <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
-                                        <TextBlock Text="焊点计数指令可配置" FontSize="11.5" Foreground="#385B5D"/>
+                                    <Border Background="#282D35" CornerRadius="4" Padding="12,6" Margin="4">
+                                        <TextBlock Text="焊点计数指令可配置" FontSize="11.5" Foreground="#ABB3BE"/>
                                     </Border>
-                                    <Border Background="#F2F5EF" CornerRadius="11" Padding="12,6" Margin="4">
-                                        <TextBlock Text="追加日期核对列" FontSize="11.5" Foreground="#385B5D"/>
+                                    <Border Background="#282D35" CornerRadius="4" Padding="12,6" Margin="4">
+                                        <TextBlock Text="追加日期核对列" FontSize="11.5" Foreground="#ABB3BE"/>
                                     </Border>
                                 </WrapPanel>
                                 <TextBlock Text="支持从资源管理器直接拖入 · 一次核对一个工程，可连续拖入新版本"
@@ -383,16 +548,12 @@
                 <!-- Busy -->
                 <Grid x:Name="BusyPanel" Visibility="Collapsed">
                     <Border Width="720" Height="340" HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Background="#FFFEFB" CornerRadius="28" BorderBrush="#DEE5DF" BorderThickness="1">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="34" ShadowDepth="12" Direction="270"
-                                              Color="#193A40" Opacity="0.12"/>
-                        </Border.Effect>
+                            Background="#22262C" CornerRadius="6" BorderBrush="#31373F" BorderThickness="1">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="30,0">
                             <Grid Width="76" Height="76" HorizontalAlignment="Center">
-                                <Ellipse Width="76" Height="76" Fill="#FFF0CD"/>
-                                <Ellipse Width="54" Height="54" Fill="#FFD667"/>
-                                <TextBlock Text="JBI" FontSize="17" FontWeight="Bold" Foreground="#14343B"
+                                <Ellipse Width="76" Height="76" Fill="#3A3126" Stroke="#574838" StrokeThickness="1"/>
+                                <Ellipse Width="54" Height="54" Fill="#3A3126" Stroke="#574838" StrokeThickness="1"/>
+                                <TextBlock Text="JBI" FontSize="17" FontWeight="Bold" Foreground="#C89A66"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock x:Name="BusyTitle" Text="正在核对机器人工程…" FontSize="25" FontWeight="Bold"
@@ -401,7 +562,7 @@
                                        Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center"
                                        TextAlignment="Center" TextWrapping="Wrap" MaxWidth="600" Margin="0,10,0,0"/>
                             <ProgressBar IsIndeterminate="True" Width="380" Height="6" Margin="0,26,0,0"
-                                         Foreground="#E7AB36" Background="#EEE9DF" BorderThickness="0"/>
+                                         Foreground="#C89A66" Background="#31373F" BorderThickness="0"/>
                             <TextBlock Text="大工程首次读取可能需要几秒，请保持窗口打开" FontSize="11.5"
                                        Foreground="{StaticResource SubtleBrush}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
                         </StackPanel>
@@ -416,15 +577,15 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Border x:Name="WarningBanner" Grid.Row="0" Margin="0,0,0,10" Background="#FFF5D9"
-                            BorderBrush="#EACB80" BorderThickness="1" CornerRadius="12" Padding="14,8"
+                    <Border x:Name="WarningBanner" Grid.Row="0" Margin="0,0,0,10" Background="#332D22"
+                            BorderBrush="#574838" BorderThickness="1" CornerRadius="4" Padding="14,8"
                             Visibility="Collapsed">
-                        <TextBlock x:Name="WarningText" FontSize="12" Foreground="#765614"
+                        <TextBlock x:Name="WarningText" FontSize="12" Foreground="#C9A96A"
                                    TextWrapping="Wrap"/>
                     </Border>
 
-                    <Border Grid.Row="1" Margin="0" Background="#FFFFFC" CornerRadius="20"
-                            BorderBrush="#DCE4DE" BorderThickness="1" Padding="0">
+                    <Border Grid.Row="1" Margin="0" Background="#22262C" CornerRadius="6"
+                            BorderBrush="#31373F" BorderThickness="1" Padding="0">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -467,19 +628,19 @@
                                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                                       CanUserReorderColumns="False" CanUserResizeRows="False" CanUserSortColumns="False"
                                       IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="All"
-                                      HorizontalGridLinesBrush="#DDE3DC" VerticalGridLinesBrush="#E3E8E2"
+                                      HorizontalGridLinesBrush="#31373F" VerticalGridLinesBrush="#31373F"
                                       BorderThickness="0" Background="Transparent"
-                                      RowHeight="33" ColumnHeaderHeight="46" RowBackground="#FFFFFF"
-                                      AlternatingRowBackground="#FFFFFF" SelectionMode="Single" SelectionUnit="FullRow"
+                                      RowHeight="33" ColumnHeaderHeight="46" RowBackground="#22262C"
+                                      AlternatingRowBackground="#22262C" SelectionMode="Single" SelectionUnit="FullRow"
                                       ColumnHeaderStyle="{StaticResource PreviewHeaderStyle}"
                                       CellStyle="{StaticResource PreviewCellStyle}"
                                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                       EnableRowVirtualization="True" EnableColumnVirtualization="False">
                                 <DataGrid.Resources>
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#FFF2D2"/>
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#17343B"/>
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#FFF2D2"/>
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#17343B"/>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#3A3126"/>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#DDE1E7"/>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#3A3126"/>
+                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#DDE1E7"/>
                                 </DataGrid.Resources>
                             </DataGrid>
                         </Grid>
@@ -487,8 +648,8 @@
 
                     <Grid Grid.Row="2" Margin="0,13,0,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="25" Height="25" CornerRadius="8" Background="#FFF0CD">
-                                <TextBlock Text="＋" FontSize="14" FontWeight="Bold" Foreground="#9A680B"
+                            <Border Width="25" Height="25" CornerRadius="4" Background="#3A3126">
+                                <TextBlock Text="＋" FontSize="14" FontWeight="Bold" Foreground="#C89A66"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock Text="无需重启：继续拖入工程，或点右侧「导入下一个工程」"
@@ -519,27 +680,23 @@
                 <!-- Error -->
                 <Grid x:Name="ErrorPanel" Visibility="Collapsed">
                     <Border Width="760" MinHeight="330" HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Background="#FFFFFC" CornerRadius="28" BorderBrush="#E6DDD5" BorderThickness="1"
+                            Background="#22262C" CornerRadius="6" BorderBrush="#31373F" BorderThickness="1"
                             Padding="38,32">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="34" ShadowDepth="12" Direction="270"
-                                              Color="#193A40" Opacity="0.11"/>
-                        </Border.Effect>
                         <StackPanel HorizontalAlignment="Center">
-                            <Border Width="64" Height="64" CornerRadius="32" Background="#FFE9DD"
+                            <Border Width="64" Height="64" CornerRadius="32" Background="#33262A"
                                     HorizontalAlignment="Center">
-                                <TextBlock Text="!" FontSize="32" FontWeight="Bold" Foreground="#B85937"
+                                <TextBlock Text="!" FontSize="32" FontWeight="Bold" Foreground="#C08072"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock Text="这次没有核对成功" FontSize="25" FontWeight="Bold"
                                        Foreground="{StaticResource InkBrush}" HorizontalAlignment="Center" Margin="0,18,0,0"/>
                             <ScrollViewer MaxHeight="138" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
-                                <TextBlock x:Name="ErrorText" FontSize="13.5" Foreground="#4D6164"
+                                <TextBlock x:Name="ErrorText" FontSize="13.5" Foreground="#ABB3BE"
                                            TextWrapping="Wrap" TextAlignment="Center" LineHeight="23"/>
                             </ScrollViewer>
-                            <Border Background="#F4F6F0" CornerRadius="12" Padding="15,8" Margin="0,16,0,0">
+                            <Border Background="#282D35" CornerRadius="4" Padding="15,8" Margin="0,16,0,0">
                                 <TextBlock Text="修正后，直接把工程重新拖入窗口，或点下方按钮选择，无需重启" FontSize="12"
-                                           Foreground="#587477"/>
+                                           Foreground="#ABB3BE"/>
                             </Border>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
                                 <Button x:Name="ErrorBackButton" Style="{StaticResource SecondaryButton}"
@@ -555,13 +712,13 @@
 
                 <!-- Drag highlight overlay -->
                 <Border x:Name="DragOverlay" Visibility="Collapsed" IsHitTestVisible="False"
-                        Background="#F7FFF8E8" BorderBrush="#E0A42B" BorderThickness="2.2"
-                        CornerRadius="28" Panel.ZIndex="20">
+                        Background="#CC1B1E23" BorderBrush="#C89A66" BorderThickness="2.2"
+                        CornerRadius="6" Panel.ZIndex="20">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Border Width="78" Height="78" CornerRadius="39" Background="#FFD667"
+                        <Border Width="78" Height="78" CornerRadius="39" Background="#C89A66"
                                 HorizontalAlignment="Center">
                             <TextBlock Text="↓" FontFamily="Segoe UI Symbol" FontSize="38" FontWeight="Bold"
-                                       Foreground="#14343B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                       Foreground="#1B1E23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <TextBlock Text="松开鼠标，交给清点台" FontSize="27" FontWeight="Bold"
                                    Foreground="{StaticResource InkBrush}" HorizontalAlignment="Center" Margin="0,16,0,0"/>
@@ -572,12 +729,8 @@
                 </Border>
                 </Grid>
 
-                <Border Grid.Column="4" Background="#FFFFFC" CornerRadius="22"
-                        BorderBrush="#DCE4DE" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270"
-                                          Color="#193A40" Opacity="0.08"/>
-                    </Border.Effect>
+                <Border Grid.Column="4" Background="#22262C" CornerRadius="6"
+                        BorderBrush="#31373F" BorderThickness="1">
                     <Grid Margin="16,17,16,14">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -590,22 +743,22 @@
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0">
                             <TextBlock Text="SCOPE SWITCHES" FontSize="9.5" FontWeight="SemiBold"
-                                       Foreground="#899D9B"/>
+                                       Foreground="#6F7883"/>
                             <TextBlock Text="核对范围 · 主程序号 / Config" FontSize="17" FontWeight="Bold"
                                        Foreground="{StaticResource InkBrush}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <TextBlock x:Name="ScopeSummaryText" Grid.Row="1" Margin="0,10,0,0"
-                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#35565A"
+                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#ABB3BE"
                                    TextWrapping="Wrap"/>
-                        <TextBlock x:Name="ScopePresetStatusText" Grid.Row="2" Margin="0,5,0,10" FontSize="10.5" Foreground="#8A9D9B"
+                        <TextBlock x:Name="ScopePresetStatusText" Grid.Row="2" Margin="0,5,0,10" FontSize="10.5" Foreground="#949DAA"
                                    TextWrapping="Wrap" LineHeight="16"
                                    Text="默认主程序号 1–16，每个主程序号默认位地址 Config 1、2、4、8、16、32、64、128；未手动设置时按实际工程自动填充。"/>
-                        <Border Grid.Row="3" Background="#F5F8F4" BorderBrush="#DDE7DF" BorderThickness="1"
-                                CornerRadius="11" Padding="8,7,8,6" Margin="0,0,0,8">
+                        <Border Grid.Row="3" Background="#282D35" BorderBrush="#31373F" BorderThickness="1"
+                                CornerRadius="4" Padding="8,7,8,6" Margin="0,0,0,8">
                             <StackPanel>
                                 <Grid Margin="0,0,0,4">
-                                    <TextBlock Text="JBI 变量名" FontSize="10.5" FontWeight="SemiBold" Foreground="#47666A"/>
-                                    <TextBlock Text="留空恢复默认" FontSize="9.5" Foreground="#8A9D9B"
+                                    <TextBlock Text="JBI 变量名" FontSize="10.5" FontWeight="SemiBold" Foreground="#DDE1E7"/>
+                                    <TextBlock Text="留空恢复默认" FontSize="9.5" Foreground="#6F7883"
                                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,5">
@@ -613,12 +766,12 @@
                                         <ColumnDefinition Width="92"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="主程序号变量" FontSize="10.5" Foreground="#6F8585"
+                                    <TextBlock Text="主程序号变量" FontSize="10.5" Foreground="#ABB3BE"
                                                VerticalAlignment="Center"/>
                                     <TextBox x:Name="MainProgramVariableBox" Grid.Column="1" Tag="main"
                                              FontSize="11.5" Padding="6,2,6,2" MaxLength="32"
-                                             Foreground="#274950" Background="#FFFFFD"
-                                             BorderBrush="#D4E0D8" BorderThickness="1"
+                                             Foreground="#DDE1E7" Background="#171A1E"
+                                             BorderBrush="#3D444E" BorderThickness="1"
                                              LostKeyboardFocus="ScopeVariable_LostFocus"
                                              KeyDown="ScopeVariable_KeyDown"
                                              ToolTip="主程序号使用的 SWITCH 变量名，默认 I001。留空恢复 I001；修改后重新核对生效。"/>
@@ -628,54 +781,57 @@
                                         <ColumnDefinition Width="92"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Config 变量" FontSize="10.5" Foreground="#6F8585"
+                                    <TextBlock Text="Config 变量" FontSize="10.5" Foreground="#ABB3BE"
                                                VerticalAlignment="Center"/>
                                     <TextBox x:Name="ConfigVariableBox" Grid.Column="1" Tag="config"
                                              FontSize="11.5" Padding="6,2,6,2" MaxLength="32"
-                                             Foreground="#274950" Background="#FFFFFD"
-                                             BorderBrush="#D4E0D8" BorderThickness="1"
+                                             Foreground="#DDE1E7" Background="#171A1E"
+                                             BorderBrush="#3D444E" BorderThickness="1"
                                              LostKeyboardFocus="ScopeVariable_LostFocus"
                                              KeyDown="ScopeVariable_KeyDown"
                                              ToolTip="Config 使用的 SWITCH 变量名，默认 I003。留空恢复 I003；修改后重新核对生效。"/>
                                 </Grid>
-                                <TextBlock x:Name="ScopeVariableStatusText" FontSize="9.5" Foreground="#819594"
+                                <TextBlock x:Name="ScopeVariableStatusText" FontSize="9.5" Foreground="#6F7883"
                                            TextWrapping="Wrap" LineHeight="14" Margin="0,3,0,0"
                                            Text="默认 I001 / I003；修改后重新核对生效。"/>
                             </StackPanel>
                         </Border>
-                        <Expander x:Name="AnalysisRulesExpander" Grid.Row="4" IsExpanded="True"
+                        <Expander x:Name="AnalysisRulesExpander" Grid.Row="4" IsExpanded="False"
                                   Margin="0,0,0,8" Padding="8,5,8,7"
-                                  Background="#F5F8F4" BorderBrush="#DDE7DF" BorderThickness="1"
-                                  Foreground="#47666A" FontSize="10.8" FontWeight="SemiBold"
+                                  Background="#282D35" BorderBrush="#31373F" BorderThickness="1"
+                                  Foreground="#ABB3BE" FontSize="10.8" FontWeight="SemiBold"
                                   ToolTip="当前工程专用的静态分析规则。修改后保存到本工程，点「按当前范围核对」重新分析。">
                             <StackPanel x:Name="AnalysisRulesPanel"/>
                         </Expander>
-                        <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled" Margin="0,0,-4,0">
-                            <StackPanel x:Name="ScopeModelsPanel" Margin="0,0,4,0"/>
-                        </ScrollViewer>
-                        <Border Grid.Row="6" BorderBrush="#E4EADF" BorderThickness="0,1,0,0"
+                        <Border Grid.Row="5" Background="#171A1E" BorderBrush="#31373F"
+                                BorderThickness="1" CornerRadius="4" Padding="4,5,2,4" Margin="0,0,0,8">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" Margin="0,0,-4,0">
+                                <StackPanel x:Name="ScopeModelsPanel" Margin="0,0,4,0"/>
+                            </ScrollViewer>
+                        </Border>
+                        <Border Grid.Row="6" BorderBrush="#31373F" BorderThickness="0,1,0,0"
                                 Padding="0,9,0,0" Margin="0,8,0,0">
                             <StackPanel>
                                 <WrapPanel>
-                                    <Button x:Name="ScopeRerunButton" Style="{StaticResource GhostButton}"
+                                    <Button x:Name="ScopeRerunButton" Style="{StaticResource ScopeActionButton}"
                                             Content="按当前范围核对" Click="ScopeRunButton_Click"
                                             Padding="8,5" FontSize="11.5" Margin="0,0,3,3"
                                             ToolTip="按当前变量名与手动 Config 列表重新核对当前工程"/>
-                                    <Button x:Name="ScopeResetButton" Style="{StaticResource GhostButton}"
+                                    <Button x:Name="ScopeResetButton" Style="{StaticResource ScopeActionButton}"
                                             Content="全部重新启用" Click="ScopeReset_Click"
                                             Padding="8,5" FontSize="11.5" Margin="0,0,3,3"/>
-                                    <Button x:Name="ScopeDefaultsButton" Style="{StaticResource GhostButton}"
+                                    <Button x:Name="ScopeDefaultsButton" Style="{StaticResource ScopeActionButton}"
                                             Content="恢复默认范围" Click="ScopeDefaultsButton_Click"
                                             Padding="8,5" FontSize="11.5" Margin="0,0,3,3"
                                             ToolTip="恢复主程序号 1–16、每个主程序位地址 Config 1/2/4/8/16/32/64/128，并全部启用。"/>
-                                    <Button x:Name="ScopeAutoFillButton" Style="{StaticResource GhostButton}"
+                                    <Button x:Name="ScopeAutoFillButton" Style="{StaticResource ScopeActionButton}"
                                             Content="按工程自动填充" Click="ScopeAutoFillButton_Click"
                                             Padding="8,5" FontSize="11.5" Margin="0,0,3,3"
                                             ToolTip="清除手动范围标记，按实际工程发现的主程序号与 Config 值重新填充；点后再按当前范围核对生效。"/>
                                 </WrapPanel>
                                 <TextBlock Text="修改只影响下一步核对的范围；历史台账按当前启用范围显示。"
-                                           FontSize="10" Foreground="#8A9D9B" TextWrapping="Wrap"
+                                           FontSize="10" Foreground="#6F7883" TextWrapping="Wrap"
                                            LineHeight="15" Margin="0,5,0,0"/>
                             </StackPanel>
                         </Border>
@@ -684,17 +840,20 @@
             </Grid>
 
             <!-- Output folder / recent actions bar -->
-            <Grid Grid.Row="2" Margin="32,0,32,18" MinHeight="46">
+            <Grid Grid.Row="3" Margin="32,0,32,18" MinHeight="46">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="31" Height="31" CornerRadius="9" Background="#E5EBE3">
-                        <TextBlock Text="▸" FontFamily="Segoe UI Symbol" FontSize="16" Foreground="#55726F"
+                    <Border Width="31" Height="31" CornerRadius="4" Background="#282D35">
+                        <TextBlock Text="▸" FontFamily="Segoe UI Symbol" FontSize="16" Foreground="#949DAA"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="核对结果保存位置" FontSize="10.5" Foreground="{StaticResource SubtleBrush}"/>
                         <TextBlock x:Name="OutputPathText" FontSize="12.2" FontWeight="SemiBold"
-                                   Foreground="#3A565A" MaxWidth="630" TextTrimming="CharacterEllipsis"
+                                   Foreground="#ABB3BE" MaxWidth="630" TextTrimming="CharacterEllipsis"
                                    Margin="0,1,0,0"/>
+                        <TextBlock x:Name="FactoryPathText" FontSize="10.5"
+                                   Foreground="{StaticResource TextDisabledBrush}" MaxWidth="630"
+                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

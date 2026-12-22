@@ -4,6 +4,8 @@ public sealed class CheckOptions
 {
     public string? OutputDirectory { get; set; }
     public string? StatePath { get; set; }
+    /// <summary>Portable factory directory that owns the ledger; enables path rebasing after moves.</summary>
+    public string? DataDirectory { get; set; }
     public string? LineName { get; set; }
 }
 

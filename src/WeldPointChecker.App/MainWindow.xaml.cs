@@ -19,6 +19,7 @@ using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
 using WeldPointChecker.Core.Workflow;
+using WeldPointChecker.Core.Workspace;
 
 namespace WeldPointChecker.App;
 
@@ -26,8 +27,10 @@ public partial class MainWindow : Window
 {
     private readonly LaunchOptions _launch;
     private readonly CheckService _service = new();
-    private readonly LedgerStore _store;
-    private readonly WorkflowStore _workflowStore;
+    private LedgerStore _store;
+    private WorkflowStore _workflowStore;
+    private FactoryWorkspace? _workspace;
+    private readonly WorkspaceLocator _workspaceLocator = new();
     private readonly WorkflowStateMachine _workflow = new();
     private WorkflowDefinition _workflowDefinition;
     private LedgerState _state;
@@ -41,22 +44,33 @@ public partial class MainWindow : Window
     private TextBlock? _analysisRulesStatusText;
     private const int WmDropFiles = 0x0233;
 
-    public MainWindow(LaunchOptions launch)
+    public MainWindow(LaunchOptions launch) : this(launch, workspace: null) { }
+
+    public MainWindow(LaunchOptions launch, FactoryWorkspace? workspace)
     {
         InitializeComponent();
         Title = $"{AppInfo.ProductName} v{AppInfo.Version} · {AppInfo.ProductNameEnglish}";
         _launch = launch;
-        string statePath = launch.StatePath ?? LedgerStore.DefaultStatePath;
-        _store = new LedgerStore(statePath);
-        _workflowStore = new WorkflowStore(WorkflowStore.PathForState(statePath));
+        _workspace = workspace;
+        bool unbound = workspace is null && string.IsNullOrWhiteSpace(launch.StatePath);
+        string statePath = unbound
+            ? Path.Combine(Path.GetTempPath(), "weld-point-unbound-" + Guid.NewGuid().ToString("N") + ".json")
+            : launch.StatePath ?? workspace!.StatePath;
+        _store = new LedgerStore(statePath, workspace?.RootPath);
+        _workflowStore = new WorkflowStore(unbound
+            ? Path.Combine(Path.GetTempPath(), "weld-point-unbound-" + Guid.NewGuid().ToString("N") + ".json")
+            : WorkspaceWorkflowPath(statePath, workspace));
         _workflowDefinition = _workflowStore.Load();
-        if (!File.Exists(_workflowStore.WorkflowPath))
+        if (!unbound && !File.Exists(_workflowStore.WorkflowPath))
         {
             try { _workflowStore.Save(_workflowDefinition); } catch { /* optional presentation preference */ }
         }
-        _state = _store.Load();
+        _state = unbound ? new LedgerState() : _store.Load();
         _outputDirectory = Path.GetFullPath(
-            launch.OutputDirectory ?? _state.OutputDirectory ?? CheckService.DefaultOutputDirectory);
+            launch.OutputDirectory
+            ?? _state.OutputDirectory
+            ?? _workspace?.OutputDirectory
+            ?? CheckService.DefaultOutputDirectory);
 
         // Register on the window with handledEventsToo=true. Some inner WPF controls
         // (DataGrid, ScrollViewer, TextBox-like templates) mark drag events handled, which
@@ -67,10 +81,14 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, new DragEventHandler(Window_Drop), true);
 
         UpdateOutputBar();
+        RefreshFileMenu();
         RefreshRecentButton();
         RenderWorkflowPanel();
         RenderScopePanel();
     }
+
+    private static string WorkspaceWorkflowPath(string statePath, FactoryWorkspace? workspace) =>
+        workspace is not null ? workspace.WorkflowPath : WorkflowStore.PathForState(statePath);
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -81,6 +99,7 @@ public partial class MainWindow : Window
             // Independent Explorer drop fallback. This is separate from WPF's OLE drop
             // target and still works if WPF routes a drop over an inner control away.
             DragAcceptFiles(source.Handle, true);
+            DarkTitleBar.Apply(source.Handle);
             LogDrag($"OnSourceInitialized hwnd=0x{source.Handle.ToInt64():X}; DragAcceptFiles=true");
         }
     }
@@ -160,7 +179,6 @@ public partial class MainWindow : Window
         ResultPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         DropTitle.Text = "把机器人工程拖到这里";
-        DropSubtitle.Text = "松开鼠标即开始核对 · 工程文件夹、ZIP / 7Z / RAR 压缩包均可";
         ScopeNoticeBorder.Visibility = Visibility.Collapsed;
         ScopeNoticeText.Text = "";
         ScopeRunButton.Visibility = Visibility.Collapsed;
@@ -179,7 +197,6 @@ public partial class MainWindow : Window
         ResultPanel.Visibility = Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Collapsed;
         DropTitle.Text = "请检查 Config 核对范围";
-        DropSubtitle.Text = "默认主程序号 1–16、位地址 Config 1…128；也可按实际工程自动填充，或手动增删后重新核对。";
         ScopeNoticeText.Text = notice ?? (project.Models.All(m => m.Configs.Count == 0)
             ? "Config 列表为空。请点「恢复默认范围」或「按工程自动填充」，然后点击「按当前范围核对」。"
             : project.Runs.Count == 0
@@ -624,6 +641,14 @@ public partial class MainWindow : Window
     private async Task RunCheckAsync(string inputPath)
     {
         if (_isBusy) return;
+        if (_workspace is null && string.IsNullOrWhiteSpace(_launch.StatePath))
+        {
+            MessageBox.Show(this,
+                "请先打开工厂数据目录：点左上角「文件」→「新建工厂目录…」或「打开工厂目录…」。\n\n" +
+                "每个工厂目录独立保存台账、流程与核对结果，之后可把整个目录压缩交给同事继续使用。",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         _isBusy = true;
         RefreshRecentButton();
         HideDragOverlay();
@@ -636,7 +661,8 @@ public partial class MainWindow : Window
             var options = new CheckOptions
             {
                 OutputDirectory = _outputDirectory,
-                StatePath = _launch.StatePath,
+                StatePath = _launch.StatePath ?? _workspace?.StatePath,
+                DataDirectory = _workspace?.RootPath,
                 LineName = _launch.LineName
             };
             var progress = new Progress<string>(message =>
@@ -743,6 +769,7 @@ public partial class MainWindow : Window
         if (_selectedProject is null || _selectedProject.Models.Count == 0)
         {
             ScopeSummaryText.Text = "尚未选择工程";
+            ScopeSummaryText.Foreground = WorkflowBrush("#C9A96A");
             MainProgramVariableBox.Text = ScopeVariableNames.DefaultMainProgramVariable;
             ConfigVariableBox.Text = ScopeVariableNames.DefaultConfigVariable;
             MainProgramVariableBox.IsEnabled = false;
@@ -760,7 +787,7 @@ public partial class MainWindow : Window
             {
                 Text = "未设置主程序号 / Config 时，先使用默认预设；工程分析后按实际工程发现的主程序号与 Config 值自动反向填充。工程师可继续手动增删、启用或停用，手动修改后不再自动覆盖对应列表。",
                 FontSize = 12,
-                Foreground = WorkflowBrush("#7A9091"),
+                Foreground = WorkflowBrush("#949DAA"),
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = 19
             });
@@ -791,6 +818,7 @@ public partial class MainWindow : Window
             m.Configs.Count(c => scope.IsConfigEnabled(m.Key, c.RawKey)));
         ScopeSummaryText.Text =
             $"{project.LineName} · 主程序号 {enabledModels}/{models.Count} · Config {enabledConfigs}/{totalConfigs} 已启用";
+        ScopeSummaryText.Foreground = WorkflowBrush("#ABB3BE");
         string mainSource = scope.MainProgramsManual ? "手动" : "自动";
         string configSource = scope.ConfigsManual ? "手动" : "自动";
         ScopePresetStatusText.Text =
@@ -808,8 +836,8 @@ public partial class MainWindow : Window
             bool modelEnabled = scope.IsModelEnabled(model.Key);
             var card = new Border
             {
-                Background = WorkflowBrush(modelEnabled ? "#F8FAF6" : "#F8F7F3"),
-                BorderBrush = WorkflowBrush(modelEnabled ? "#DDE7DF" : "#E7E4DC"),
+                Background = WorkflowBrush(modelEnabled ? "#282D35" : "#23272E"),
+                BorderBrush = WorkflowBrush(modelEnabled ? "#31373F" : "#2A3038"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(13),
                 Padding = new Thickness(8, 8, 8, 5),
@@ -852,7 +880,7 @@ public partial class MainWindow : Window
                 Text = "车型代号",
                 Width = 55,
                 FontSize = 10.5,
-                Foreground = WorkflowBrush("#7F9593"),
+                Foreground = WorkflowBrush("#949DAA"),
                 VerticalAlignment = VerticalAlignment.Center
             });
             var codeBox = new TextBox
@@ -862,9 +890,9 @@ public partial class MainWindow : Window
                 MaxLength = 30,
                 FontSize = 11.5,
                 Padding = new Thickness(6, 3, 6, 3),
-                Foreground = WorkflowBrush("#274950"),
-                Background = WorkflowBrush("#FFFFFD"),
-                BorderBrush = WorkflowBrush("#D4E0D8"),
+                Foreground = WorkflowBrush("#DDE1E7"),
+                Background = WorkflowBrush("#171A1E"),
+                BorderBrush = WorkflowBrush("#3D444E"),
                 BorderThickness = new Thickness(1),
                 IsEnabled = !_isBusy,
                 ToolTip = "工程师手动填写：该主程序号对应的车型代号。留空时显示“主程序 N”；填写后台账/Excel 的主车型列使用这里的代号。"
@@ -903,7 +931,7 @@ public partial class MainWindow : Window
                     ? "Config · 无实际配置，不进入台账"
                     : $"Config · {configsOn}/{model.Configs.Count} 启用{lastRunHint}",
                 FontSize = 10.5,
-                Foreground = WorkflowBrush("#819594"),
+                Foreground = WorkflowBrush("#949DAA"),
                 Margin = new Thickness(3, 0, 0, 4),
                 TextWrapping = TextWrapping.Wrap,
                 ToolTip = "“最近核对”是本工程最新一轮全部工位/机器人的实际台账行数；某个主程序号只在有对应行的机器人工作表中出现。"
@@ -916,8 +944,8 @@ public partial class MainWindow : Window
                 string configTag = model.Key + "\u001F" + config.RawKey;
                 var chipBorder = new Border
                 {
-                    Background = WorkflowBrush(configEnabled ? "#E5F3EB" : "#F5F7F3"),
-                    BorderBrush = WorkflowBrush(configEnabled ? "#A9D4BF" : "#DCE5DE"),
+                    Background = WorkflowBrush(configEnabled ? "#26312A" : "#282D35"),
+                    BorderBrush = WorkflowBrush(configEnabled ? "#3B4C40" : "#31373F"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(6, 3, 3, 3),
@@ -963,7 +991,7 @@ public partial class MainWindow : Window
                 Text = "添加 Config",
                 Width = 62,
                 FontSize = 10.5,
-                Foreground = WorkflowBrush("#7F9593"),
+                Foreground = WorkflowBrush("#949DAA"),
                 VerticalAlignment = VerticalAlignment.Center
             });
             var addBox = new TextBox
@@ -971,9 +999,9 @@ public partial class MainWindow : Window
                 Width = 54,
                 FontSize = 10.5,
                 Padding = new Thickness(5, 2, 5, 2),
-                Foreground = WorkflowBrush("#274950"),
-                Background = WorkflowBrush("#FFFFFD"),
-                BorderBrush = WorkflowBrush("#D4E0D8"),
+                Foreground = WorkflowBrush("#DDE1E7"),
+                Background = WorkflowBrush("#171A1E"),
+                BorderBrush = WorkflowBrush("#3D444E"),
                 BorderThickness = new Thickness(1),
                 IsEnabled = !_isBusy,
                 Tag = model.Key + "\u001Fadd",
@@ -1010,7 +1038,7 @@ public partial class MainWindow : Window
             Text = "添加主程序号",
             Width = 74,
             FontSize = 10.5,
-            Foreground = WorkflowBrush("#7F9593"),
+            Foreground = WorkflowBrush("#949DAA"),
             VerticalAlignment = VerticalAlignment.Center
         });
         var addMainBox = new TextBox
@@ -1019,9 +1047,9 @@ public partial class MainWindow : Window
             MaxLength = 3,
             FontSize = 10.5,
             Padding = new Thickness(5, 2, 5, 2),
-            Foreground = WorkflowBrush("#274950"),
-            Background = WorkflowBrush("#FFFFFD"),
-            BorderBrush = WorkflowBrush("#D4E0D8"),
+            Foreground = WorkflowBrush("#DDE1E7"),
+            Background = WorkflowBrush("#171A1E"),
+            BorderBrush = WorkflowBrush("#3D444E"),
             BorderThickness = new Thickness(1),
             IsEnabled = !_isBusy,
             Tag = "new-main",
@@ -1063,7 +1091,7 @@ public partial class MainWindow : Window
         {
             Text = "当前工程生效。留空关键字恢复默认；修改后点「按当前范围核对」重新分析。",
             FontSize = 9.6,
-            Foreground = WorkflowBrush("#7A9091"),
+            Foreground = WorkflowBrush("#949DAA"),
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 14,
             Margin = new Thickness(0, 2, 0, 3)
@@ -1095,7 +1123,7 @@ public partial class MainWindow : Window
             {
                 Text = label,
                 FontSize = 9.7,
-                Foreground = WorkflowBrush("#6F8585"),
+                Foreground = WorkflowBrush("#949DAA"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 2, 4)
             };
@@ -1110,9 +1138,9 @@ public partial class MainWindow : Window
                 MaxLength = 64,
                 FontSize = 10.5,
                 Padding = new Thickness(4, 1, 4, 1),
-                Foreground = WorkflowBrush("#274950"),
-                Background = WorkflowBrush("#FFFFFD"),
-                BorderBrush = WorkflowBrush("#D4E0D8"),
+                Foreground = WorkflowBrush("#DDE1E7"),
+                Background = WorkflowBrush("#171A1E"),
+                BorderBrush = WorkflowBrush("#3D444E"),
                 BorderThickness = new Thickness(1),
                 IsEnabled = editable,
                 Margin = new Thickness(0, 0, 0, 4),
@@ -1159,7 +1187,7 @@ public partial class MainWindow : Window
                 ? "默认：CALL / SWITCH / CASE / DEFAULT / ENDSWITCH · 计数 SVSPOTMOV · 注释 ' 与 COMM"
                 : "未选择工程，此处显示静态分析默认规则预览。",
             FontSize = 9.3,
-            Foreground = WorkflowBrush("#819594"),
+            Foreground = WorkflowBrush("#949DAA"),
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 13,
             Margin = new Thickness(0, 4, 0, 0)
@@ -1172,7 +1200,7 @@ public partial class MainWindow : Window
         Text = text,
         FontSize = 9.7,
         FontWeight = FontWeights.SemiBold,
-        Foreground = WorkflowBrush("#55726F"),
+        Foreground = WorkflowBrush("#ABB3BE"),
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 4, 0, 0)
     };
@@ -1184,8 +1212,8 @@ public partial class MainWindow : Window
         {
             var chip = new Border
             {
-                Background = WorkflowBrush("#FFFFFD"),
-                BorderBrush = WorkflowBrush("#D6E3DB"),
+                Background = WorkflowBrush("#171A1E"),
+                BorderBrush = WorkflowBrush("#3D444E"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(5, 1, 2, 1),
@@ -1197,7 +1225,7 @@ public partial class MainWindow : Window
                 Text = token,
                 FontSize = 10,
                 FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
-                Foreground = WorkflowBrush("#274950"),
+                Foreground = WorkflowBrush("#DDE1E7"),
                 VerticalAlignment = VerticalAlignment.Center
             });
             var remove = new Button
@@ -1229,9 +1257,9 @@ public partial class MainWindow : Window
             MaxLength = kind == "count" ? 64 : 32,
             FontSize = 10.2,
             Padding = new Thickness(5, 2, 5, 2),
-            Foreground = WorkflowBrush("#274950"),
-            Background = WorkflowBrush("#FFFFFD"),
-            BorderBrush = WorkflowBrush("#D4E0D8"),
+            Foreground = WorkflowBrush("#DDE1E7"),
+            Background = WorkflowBrush("#171A1E"),
+            BorderBrush = WorkflowBrush("#3D444E"),
             BorderThickness = new Thickness(1),
             IsEnabled = editable,
             ToolTip = kind == "count"
@@ -1911,10 +1939,10 @@ public partial class MainWindow : Window
         WorkflowSnapshot snapshot = _workflow.Snapshot(_workflowDefinition);
         (string phaseLabel, string phaseBg, string phaseInk, string phaseDot) = snapshot.Phase switch
         {
-            WorkflowPhase.Running => ("运行中", "#FFF0CD", "#80580A", "#DDA02C"),
-            WorkflowPhase.Completed => ("已完成", "#DDF1E7", "#146A52", "#1B9871"),
-            WorkflowPhase.Failed => ("失败", "#FBE4DA", "#A4492B", "#C05A39"),
-            _ => ("待命", "#EFF3EE", "#47666A", "#8A9B9A")
+            WorkflowPhase.Running => ("运行中", "#332D22", "#C9A96A", "#C89A66"),
+            WorkflowPhase.Completed => ("已完成", "#26312A", "#7FAF8F", "#7FAF8F"),
+            WorkflowPhase.Failed => ("失败", "#33262A", "#C08072", "#C08072"),
+            _ => ("待命", "#282D35", "#ABB3BE", "#949DAA")
         };
         WorkflowPhaseText.Text = phaseLabel;
         WorkflowPhaseText.Foreground = WorkflowBrush(phaseInk);
@@ -1957,7 +1985,7 @@ public partial class MainWindow : Window
             WorkflowStepsPanel.Children.Add(new TextBlock
             {
                 Text = "所有步骤均被隐藏。点击「编辑流程」可恢复显示。",
-                Foreground = WorkflowBrush("#7A9091"),
+                Foreground = WorkflowBrush("#949DAA"),
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(4, 8, 4, 8)
@@ -1971,28 +1999,28 @@ public partial class MainWindow : Window
     private static Border CreateWorkflowStepRow(WorkflowStepView step, bool isLast)
     {
         (string circleBg, string circleBorder, string glyphInk, string glyph, string stateLabel,
-            string labelInk, string descriptionInk) = step.State switch
+            string stateInk, string labelInk, string descriptionInk) = step.State switch
         {
-            WorkflowStepState.Active => ("#F2B544", "#D99A21", "#14343B", step.Ordinal.ToString("00"),
-                "进行中", "#15343B", "#766333"),
-            WorkflowStepState.Done => ("#DDF1E7", "#9FD4BB", "#12805F", "✓",
-                "完成", "#274E53", "#7B9290"),
-            WorkflowStepState.Failed => ("#FBE4DA", "#E4B29E", "#B85937", "!",
-                "失败", "#9C3D1D", "#9E6B57"),
-            _ => ("#F2F5F1", "#D8E1DB", "#8CA09D", step.Ordinal.ToString("00"),
-                "待处理", "#74898A", "#96A7A4")
+            WorkflowStepState.Active => ("#C89A66", "#D6A975", "#1B1E23", step.Ordinal.ToString("00"),
+                "进行中", "#C89A66", "#DDE1E7", "#ABB3BE"),
+            WorkflowStepState.Done => ("#3A3126", "#574838", "#C89A66", "✓",
+                "已完成", "#7FAF8F", "#DDE1E7", "#949DAA"),
+            WorkflowStepState.Failed => ("#33262A", "#5A423D", "#C08072", "!",
+                "失败", "#C08072", "#DDE1E7", "#949DAA"),
+            _ => ("#282D35", "#3D444E", "#949DAA", step.Ordinal.ToString("00"),
+                "待处理", "#6F7883", "#DDE1E7", "#949DAA")
         };
         bool active = step.State == WorkflowStepState.Active;
         var row = new Border
         {
-            Background = active ? WorkflowBrush("#FFF5DB") : Brushes.Transparent,
-            CornerRadius = new CornerRadius(13),
-            Padding = new Thickness(8, 6, 8, 6),
+            Background = active ? WorkflowBrush("#2B2822") : Brushes.Transparent,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(6, 5, 6, 5),
             Margin = new Thickness(0, 0, 0, 1),
             ToolTip = step.Description + "\n\n" + step.Detail
         };
         var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var marker = new Grid { VerticalAlignment = VerticalAlignment.Stretch };
@@ -2000,18 +2028,18 @@ public partial class MainWindow : Window
         {
             marker.Children.Add(new Border
             {
-                Width = 2,
-                Background = WorkflowBrush(step.State == WorkflowStepState.Done ? "#A8D9C2" : "#DFE7E1"),
+                Width = 1,
+                Background = WorkflowBrush(step.State == WorkflowStepState.Done ? "#574838" : "#31373F"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Stretch,
-                Margin = new Thickness(0, 30, 0, -7)
+                Margin = new Thickness(0, 24, 0, -6)
             });
         }
         var circle = new Border
         {
-            Width = 30,
-            Height = 30,
-            CornerRadius = new CornerRadius(15),
+            Width = 24,
+            Height = 24,
+            CornerRadius = new CornerRadius(12),
             Background = WorkflowBrush(circleBg),
             BorderBrush = WorkflowBrush(circleBorder),
             BorderThickness = new Thickness(1),
@@ -2021,7 +2049,7 @@ public partial class MainWindow : Window
         var glyphBlock = new TextBlock
         {
             Text = glyph,
-            FontSize = glyph.Length == 1 ? 14 : 10.5,
+            FontSize = glyph.Length == 1 ? 12 : 9.5,
             FontWeight = FontWeights.Bold,
             Foreground = WorkflowBrush(glyphInk),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -2039,7 +2067,7 @@ public partial class MainWindow : Window
             Text = stateLabel,
             FontSize = 10.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = WorkflowBrush(glyphInk),
+            Foreground = WorkflowBrush(stateInk),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0)
         };
@@ -2048,7 +2076,7 @@ public partial class MainWindow : Window
         heading.Children.Add(new TextBlock
         {
             Text = step.Label,
-            FontSize = 13.2,
+            FontSize = 12.5,
             FontWeight = step.State is WorkflowStepState.Active or WorkflowStepState.Failed
                 ? FontWeights.Bold
                 : FontWeights.SemiBold,
@@ -2059,11 +2087,11 @@ public partial class MainWindow : Window
         textPanel.Children.Add(new TextBlock
         {
             Text = step.Detail,
-            FontSize = 10.8,
+            FontSize = 11,
             Foreground = WorkflowBrush(descriptionInk),
             TextWrapping = TextWrapping.Wrap,
-            LineHeight = 16,
-            Margin = new Thickness(0, 2, 0, 0)
+            LineHeight = 15,
+            Margin = new Thickness(0, 1, 0, 0)
         });
         Grid.SetColumn(textPanel, 1);
         layout.Children.Add(textPanel);
@@ -2075,7 +2103,133 @@ public partial class MainWindow : Window
     {
         OutputPathText.Text = _outputDirectory;
         OutputPathText.ToolTip = _outputDirectory;
+        if (FactoryPathText is not null)
+        {
+            string factoryText = _workspace is null
+                ? "尚未打开工厂目录：请点左上角「文件」→「新建工厂目录…」或「打开工厂目录…」"
+                : $"工厂数据目录：{_workspace.RootPath}";
+            FactoryPathText.Text = factoryText;
+            FactoryPathText.ToolTip = factoryText;
+        }
     }
+
+    private void RefreshFileMenu()
+    {
+        RecentMenuItem.IsEnabled = _state.LastWorkbookPath is not null && File.Exists(_state.LastWorkbookPath);
+        MigrateLegacyMenuItem.Visibility = WorkspaceLocator.HasLegacyLedger && _workspace is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        RecentFactoryMenu.Items.Clear();
+        List<string> recent = _workspaceLocator.LoadRecent();
+        if (recent.Count == 0)
+        {
+            RecentFactoryMenu.Items.Add(new MenuItem { Header = "（暂无）", IsEnabled = false });
+            return;
+        }
+        foreach (string path in recent)
+        {
+            var item = new MenuItem
+            {
+                Header = path,
+                Tag = path,
+                ToolTip = path
+            };
+            item.Click += RecentFactoryMenuItem_Click;
+            RecentFactoryMenu.Items.Add(item);
+        }
+    }
+
+    private void RecentFactoryMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string path }) OpenFactoryWorkspace(path);
+    }
+
+    private void NewFactoryFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var dialog = new OpenFolderDialog
+        {
+            Title = "新建工厂数据目录（在弹窗中新建一个文件夹后选中）",
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName)) return;
+        OpenFactoryWorkspace(dialog.FolderName);
+    }
+
+    private void ChangeFactoryFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy) return;
+        var dialog = new OpenFolderDialog
+        {
+            Title = "打开工厂数据目录",
+            Multiselect = false
+        };
+        if (!string.IsNullOrWhiteSpace(_workspace?.RootPath) && Directory.Exists(_workspace.RootPath))
+            dialog.InitialDirectory = _workspace.RootPath;
+        if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FolderName)) return;
+        OpenFactoryWorkspace(dialog.FolderName);
+    }
+
+    private void OpenFactoryWorkspace(string path)
+    {
+        try
+        {
+            FactoryWorkspace workspace = FactoryWorkspace.OpenOrCreate(path);
+            _workspaceLocator.Remember(workspace);
+            _workspace = workspace;
+            _store = new LedgerStore(workspace.StatePath, workspace.RootPath);
+            _workflowStore = new WorkflowStore(workspace.WorkflowPath);
+            _workflowDefinition = _workflowStore.Load();
+            _state = _store.Load();
+            _outputDirectory = Path.GetFullPath(
+                _launch.OutputDirectory ?? _state.OutputDirectory ?? workspace.OutputDirectory);
+            _lastOutcome = null;
+            _selectedProject = null;
+            _selectedStation = null;
+            _ledgerSheets = [];
+            UpdateOutputBar();
+            RefreshFileMenu();
+            RefreshRecentButton();
+            HydrateScopeCatalogs();
+            ShowMostRecentLedger();
+            RenderScopePanel();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MessageBox.Show(this, "无法打开工厂数据目录：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void MigrateLegacyIntoCurrent_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _workspace is null) return;
+        try
+        {
+            bool migrated = FactoryWorkspaceMigration.MigrateFromLegacy(_workspace, DateTimeOffset.Now);
+            _state = _store.Load();
+            _outputDirectory = Path.GetFullPath(_state.OutputDirectory ?? _workspace.OutputDirectory);
+            UpdateOutputBar();
+            RefreshFileMenu();
+            RefreshRecentButton();
+            HydrateScopeCatalogs();
+            ShowMostRecentLedger();
+            RenderScopePanel();
+            MessageBox.Show(this,
+                migrated
+                    ? "已把旧版本机台账与流程复制到当前工厂目录，旧文件保留。"
+                    : "当前工厂目录已有台账；如需迁移请先新建一个空工厂目录。",
+                AppInfo.ProductName, MessageBoxButton.OK,
+                migrated ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "迁移失败：\n" + ex.Message, AppInfo.ProductName,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void Exit_Click(object sender, RoutedEventArgs e) => Close();
 
     private void RefreshRecentButton()
     {
@@ -2364,13 +2518,14 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private static void LogDrag(string message)
+    private void LogDrag(string message)
     {
         try
         {
-            string logDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "WeldPointChecker", "logs");
+            string logDir = _workspace?.LogsDirectory
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "WeldPointChecker", "logs");
             Directory.CreateDirectory(logDir);
             File.AppendAllText(
                 Path.Combine(logDir, "drag.log"),
@@ -2402,13 +2557,14 @@ public partial class MainWindow : Window
         if (DragOverlay.Visibility != Visibility.Collapsed) DragOverlay.Visibility = Visibility.Collapsed;
     }
 
-    private static void LogError(Exception ex)
+    private void LogError(Exception ex)
     {
         try
         {
-            string logDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "WeldPointChecker", "logs");
+            string logDir = _workspace?.LogsDirectory
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "WeldPointChecker", "logs");
             Directory.CreateDirectory(logDir);
             File.AppendAllText(
                 Path.Combine(logDir, "error.log"),

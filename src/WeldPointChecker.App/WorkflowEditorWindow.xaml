@@ -4,9 +4,9 @@
         Title="编辑工作流程 · 状态机显示"
         Width="940" Height="760" MinWidth="860" MinHeight="680"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="#F5F2EA" FontFamily="{StaticResource UiFont}"
+        Background="#1B1E23" FontFamily="{StaticResource UiFont}"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
-    <Grid Margin="28,24,28,22">
+    <Grid Margin="28,24,28,22" Background="#1B1E23">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -16,7 +16,7 @@
 
         <StackPanel Grid.Row="0">
             <TextBlock Text="WORKFLOW STATE MACHINE" FontSize="10" FontWeight="SemiBold"
-                       Foreground="#8A9D9B"/>
+                       Foreground="#6F7883"/>
             <TextBlock Text="编辑工作流程" FontSize="24" FontWeight="Bold"
                        Foreground="{StaticResource InkBrush}" Margin="0,3,0,0"/>
             <TextBlock Text="手动调整前端状态机的步骤名称、说明、显示顺序和显示/隐藏。只影响界面显示，不改变实际核对顺序。"
@@ -32,16 +32,16 @@
                 <ColumnDefinition Width="58"/>
                 <ColumnDefinition Width="72"/>
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="1" Text="步骤名称" FontSize="11" Foreground="#7C9190"/>
-            <TextBlock Grid.Column="2" Text="说明（显示在名称下方）" FontSize="11" Foreground="#7C9190"/>
-            <TextBlock Grid.Column="3" Text="显示" FontSize="11" Foreground="#7C9190"
+            <TextBlock Grid.Column="1" Text="步骤名称" FontSize="11" Foreground="#949DAA"/>
+            <TextBlock Grid.Column="2" Text="说明（显示在名称下方）" FontSize="11" Foreground="#949DAA"/>
+            <TextBlock Grid.Column="3" Text="显示" FontSize="11" Foreground="#949DAA"
                        HorizontalAlignment="Center"/>
-            <TextBlock Grid.Column="4" Text="顺序" FontSize="11" Foreground="#7C9190"
+            <TextBlock Grid.Column="4" Text="顺序" FontSize="11" Foreground="#949DAA"
                        HorizontalAlignment="Center"/>
         </Grid>
 
-        <Border Grid.Row="2" Background="#FFFFFC" BorderBrush="#DEE5DF" BorderThickness="1"
-                CornerRadius="18" Padding="10" MaxHeight="360" VerticalAlignment="Top">
+        <Border Grid.Row="2" Background="#22262C" BorderBrush="#31373F" BorderThickness="1"
+                CornerRadius="6" Padding="10" MaxHeight="360" VerticalAlignment="Top">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="RowsPanel"/>
             </ScrollViewer>

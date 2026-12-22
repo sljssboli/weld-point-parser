@@ -54,7 +54,7 @@ public sealed class CheckService
         options ??= new CheckOptions();
         DateTimeOffset now = _clock();
         string statePath = options.StatePath ?? LedgerStore.DefaultStatePath;
-        var store = new LedgerStore(statePath);
+        var store = new LedgerStore(statePath, options.DataDirectory);
         LedgerState state = store.Load();
         string outputDirectory = Path.GetFullPath(
             options.OutputDirectory ?? state.OutputDirectory ?? DefaultOutputDirectory);

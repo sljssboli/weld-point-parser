@@ -8,6 +8,7 @@ using WeldPointChecker.Core.Ledger;
 using WeldPointChecker.Core.Pipeline;
 using WeldPointChecker.Core.Text;
 using WeldPointChecker.Core.Workflow;
+using WeldPointChecker.Core.Workspace;
 
 namespace WeldPointChecker.Tests;
 
@@ -39,7 +40,8 @@ internal static class Program
             ("变量名可配置：主程序号/Config 自定义变量、默认 I001/I003、持久化与重新核对", TestScopeVariables),
             ("静态分析规则：关键字、追加计数指令、注释前缀、工程持久化与审计", TestStaticAnalysisRules),
             ("旧核对表修复：Allow Edit Range 旧文件在打开前改为锁定数据区", TestLegacyWorkbookRepair),
-            ("更名迁移：旧默认输出目录切到新名称，自定义目录与历史路径不变", TestRenameMigration)
+            ("更名迁移：旧默认输出目录切到新名称，自定义目录与历史路径不变", TestRenameMigration),
+            ("工厂工作区：一个目录保存台账/流程/结果，目录移动后路径自动重定位，旧台账可迁入", TestFactoryWorkspace)
         ];
 
         foreach ((string name, Action body) in tests)
@@ -1248,6 +1250,80 @@ internal static class Program
             using StreamWriter writer = new(legacyEntry.Open(), new UTF8Encoding(false));
             writer.Write(xml);
         }
+    }
+
+    /// <summary>
+    /// Portable factory workspace: one directory owns ledger, workflow, outputs and logs.
+    /// Moving the directory keeps every recorded path valid, and a legacy machine-wide ledger
+    /// can be copied into a fresh workspace without touching the source files.
+    /// </summary>
+    private static void TestFactoryWorkspace()
+    {
+        using var scope = new TempScope("factory-workspace");
+        string factory = Path.Combine(scope.Path, "安庆工厂");
+        FactoryWorkspace workspace = FactoryWorkspace.OpenOrCreate(factory);
+        AssertTrue(Directory.Exists(workspace.OutputDirectory), "workspace creates output folder");
+        AssertTrue(Directory.Exists(workspace.LogsDirectory), "workspace creates logs folder");
+        AssertTrue(File.Exists(workspace.MarkerPath), "workspace writes factory marker");
+
+        string? remembered = null;
+        var locator = new WorkspaceLocator(Path.Combine(scope.Path, "pointer", "workspace.json"));
+        locator.Remember(workspace);
+        remembered = locator.Load();
+        AssertEqual(workspace.RootPath, remembered!, "last factory directory is remembered");
+        AssertTrue(new WorkspaceLocator(Path.Combine(scope.Path, "missing.json")).Load() is null,
+            "missing pointer yields no remembered workspace");
+
+        string project = CreateSyntheticProject(scope.Path, ("FE020_R01", false));
+        var options = new CheckOptions
+        {
+            OutputDirectory = workspace.OutputDirectory,
+            StatePath = workspace.StatePath,
+            DataDirectory = workspace.RootPath,
+            LineName = "安庆UB"
+        };
+        CheckOutcome outcome = new CheckService(() => Offset(2026, 12, 22, 15, 0, 0)).Run(project, options);
+        AssertTrue(outcome.WorkbookPath.StartsWith(workspace.OutputDirectory, StringComparison.OrdinalIgnoreCase),
+            "workbook lands inside the factory directory");
+        AssertTrue(outcome.AuditPath.StartsWith(workspace.OutputDirectory, StringComparison.OrdinalIgnoreCase),
+            "audit json lands inside the factory directory");
+        AssertTrue(File.Exists(workspace.StatePath), "ledger state lives in the factory directory");
+
+        // Simulate hand-over: rename the whole factory directory, then reload it through the
+        // new root. Every recorded path must point at the moved files, not the old location.
+        string moved = Path.Combine(scope.Path, "交给后来人的工厂");
+        Directory.Move(workspace.RootPath, moved);
+        var movedStore = new LedgerStore(Path.Combine(moved, "state.json"), moved);
+        LedgerState reloaded = movedStore.Load();
+        ProjectLedger projectLedger = reloaded.Projects.Single();
+        RunLedger run = projectLedger.Runs.Single();
+        AssertEqual(moved, reloaded.DataDirectory, "data directory is rebound to the new root");
+        AssertTrue(run.OutputPath.StartsWith(Path.Combine(moved, "核对结果"), StringComparison.OrdinalIgnoreCase),
+            "historical workbook path rebases after the directory move");
+        AssertTrue(File.Exists(run.OutputPath), "rebased workbook actually exists");
+        AssertTrue(!run.OutputPath.Contains("安庆工厂", StringComparison.OrdinalIgnoreCase),
+            "old workspace root is no longer referenced");
+
+        // Legacy machine-wide ledger migration copies history into a new factory directory
+        // while leaving the legacy files untouched.
+        string legacyRoot = Path.Combine(scope.Path, "legacy");
+        Directory.CreateDirectory(legacyRoot);
+        string legacyState = Path.Combine(legacyRoot, "state.json");
+        string legacyWorkflow = Path.Combine(legacyRoot, "workflow.json");
+        var legacyStore = new LedgerStore(legacyState);
+        legacyStore.Save(new LedgerState { OutputDirectory = Path.Combine(legacyRoot, "out") });
+        File.WriteAllText(legacyWorkflow, "{\"schemaVersion\":2}");
+        string targetFactory = Path.Combine(scope.Path, "新工厂目录");
+        var target = FactoryWorkspace.ForRoot(targetFactory);
+        AssertTrue(FactoryWorkspaceMigration.MigrateFromLegacy(
+                target, legacyState, legacyWorkflow, Offset(2026, 12, 22, 15, 0, 0)),
+            "legacy ledger is migrated into the factory directory");
+        AssertTrue(File.Exists(target.StatePath), "migrated factory ledger exists");
+        AssertTrue(File.Exists(target.WorkflowPath), "migrated workflow exists");
+        AssertTrue(File.Exists(legacyState), "legacy ledger is left untouched for rollback");
+        AssertTrue(!FactoryWorkspaceMigration.MigrateFromLegacy(
+                target, legacyState, legacyWorkflow, Offset(2026, 12, 22, 15, 0, 0)),
+            "migration never overwrites an existing factory ledger");
     }
 
     private static void TestRenameMigration()

@@ -7,6 +7,8 @@ public sealed class LedgerState
 {
     public const int CurrentSchemaVersion = 7;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+    /// <summary>Portable factory directory this ledger belongs to; used to rebase paths after a move.</summary>
+    public string? DataDirectory { get; set; }
     public string? OutputDirectory { get; set; }
     public string? LastWorkbookPath { get; set; }
     public List<ProjectLedger> Projects { get; set; } = [];
